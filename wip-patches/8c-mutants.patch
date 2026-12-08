@@ -1,0 +1,602 @@
+--- a/tools/mutants.py	2026-12-08 13:20:16.235179101 -0300
++++ b/tools/mutants.py	2026-12-08 16:58:00.896691414 -0300
+@@ -1276,6 +1276,172 @@
+     ('P8-M241 clearModelNames: row names kept', 'highs.rs', '        self.model_.lp_.row_names_.clear();\n        HighsStatus::Ok', '        HighsStatus::Ok', 'highs_object', 'killed', 'phase8'),
+     ('P8-M242 ensureRowwise: made column-wise', 'highs.rs', '        self.model_.lp_.ensure_rowwise();', '        self.model_.lp_.ensure_colwise();', 'highs_object', 'killed', 'phase8'),
+     ('P8-M243 getNumOptions: 120', 'highs.rs', 'pub const NUM_USER_SETTABLE_OPTIONS: HighsInt = 121;', 'pub const NUM_USER_SETTABLE_OPTIONS: HighsInt = 120;', 'highs_object', 'killed', 'phase8'),
++    # Stage 8c: Highs::run for an LP (gate: the highs_run* and highs_object* tests, filter 'highs_')
++    ('P8-M244 run: read basis file status dropped', 'lp_data/highs.rs', '            status = self.read_basis(&read_basis_file);', '            let _ = self.read_basis(&read_basis_file);', 'highs_', 'killed', 'phase8'),
++    ('P8-M245 run: write model file status dropped', 'lp_data/highs.rs', '            status = self.write_model(&write_model_file);', '            let _ = self.write_model(&write_model_file);', 'highs_', 'killed', 'phase8'),
++    ('P8-M246 run: a file warning does not return (H67)', 'lp_data/highs.rs', '        if status != HighsStatus::Ok {\n            return status;\n        }\n\n        self.report_model_stats();', '        if status == HighsStatus::Error {\n            return status;\n        }\n\n        self.report_model_stats();', 'highs_', 'killed', 'phase8'),
++    ('P8-M247 run: user scaling error is a warning', 'lp_data/highs.rs', '        if self.user_scale(&mut user_scale_data) == HighsStatus::Error {\n            return HighsStatus::Error;', '        if self.user_scale(&mut user_scale_data) == HighsStatus::Error {\n            return HighsStatus::Warning;', 'highs_', 'killed', 'phase8'),
++    ('P8-M248 run: no excessive scaling assessment', 'lp_data/highs.rs', '        assess_excessive_objective_bound_scaling(&opt_rc.borrow(), &self.model_, &mut user_scale_data);', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M249 run: model scaling kept after assess error', 'lp_data/highs.rs', "            // incumbent model isn't left scaled\n            self.user_unscale(&mut user_scale_data);\n            return HighsStatus::Error;", "            // incumbent model isn't left scaled\n            return HighsStatus::Error;", 'highs_', 'killed', 'phase8'),
++    ('P8-M250 run: assess warning accepted', 'lp_data/highs.rs', '        status = self.model_.assess(&opt_rc.borrow());\n        if status != HighsStatus::Ok {', '        status = self.model_.assess(&opt_rc.borrow());\n        if status == HighsStatus::Error {', 'highs_', 'killed', 'phase8'),
++    ('P8-M251 run: unscale before an optimize error skipped', 'lp_data/highs.rs', '        let unscale_status = self.user_unscale(&mut user_scale_data);\n        if status == HighsStatus::Error {\n            return status;\n        }', '        if status == HighsStatus::Error {\n            return status;\n        }\n        let unscale_status = self.user_unscale(&mut user_scale_data);', 'highs_', 'killed', 'phase8'),
++    ('P8-M252 run: run data not valid', 'lp_data/highs.rs', '        self.run_data_.valid = true;\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M253 run: IIS model file note dropped (port-only)', 'lp_data/highs.rs', '            ub::not_ported("writeIisModel (stage 8e)");\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M254 optimizeHighs: multi-objective note dropped (port-only)', 'lp_data/highs.rs', '            ub::not_ported("multiobjectiveSolve (stage 8e)");\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M255 optimizeModel: thread error ignored', 'lp_data/highs.rs', '        let status = self.initialize_multi_threading();\n        if status != HighsStatus::Ok {\n            return status;\n        }\n\n        let already_profiling', '        let _ = self.initialize_multi_threading();\n\n        let already_profiling', 'highs_', 'killed', 'phase8'),
++    ('P8-M256 optimizeModel: no profiling report', 'lp_data/highs.rs', '            self.report_profiling();\n            self.clear_profiling();', '            self.clear_profiling();', 'highs_', 'killed', 'phase8'),
++    ('P8-M257 preChecks: debug level raised to cheap', 'lp_data/highs.rs', '        context.min_highs_debug_level = K_HIGHS_DEBUG_LEVEL_MIN as HighsInt;', '        context.min_highs_debug_level = K_HIGHS_DEBUG_LEVEL_CHEAP as HighsInt;', 'highs_', 'killed', 'phase8'),
++    ('P8-M258 preChecks: name hashes kept', 'lp_data/highs.rs', '        self.model_.lp_.clear_all_name_hash();\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M259 preChecks: solver cleared on warm start', 'lp_data/highs.rs', '        if !opt_rc.borrow().use_warm_start {\n            self.clear_solver();', '        if opt_rc.borrow().use_warm_start {\n            self.clear_solver();', 'highs_', 'killed', 'phase8'),
++    ('P8-M260 calledOptimizeModel: MIP before QP', 'lp_data/highs.rs', '            if self.model_.is_qp() {\n                self.optimize_model_qp(context);\n            } else if self.model_.is_mip() {\n                self.optimize_model_mip(context);', '            if self.model_.is_mip() {\n                self.optimize_model_mip(context);\n            } else if self.model_.is_qp() {\n                self.optimize_model_qp(context);', 'highs_', 'killed', 'phase8'),
++    ('P8-M261 calledOptimizeModel: prepare return ignored', 'lp_data/highs.rs', '        if !self.optimize_model_prepare(context) {', '        if !self.optimize_model_prepare(context) || true {', 'highs_', 'killed', 'phase8'),
++    ('P8-M262 applyMods: infinite cost error is a solve error', 'lp_data/highs.rs', 'return self.return_from_optimize_model_before_running(context, HighsModelStatus::Unknown);', 'return self.return_from_optimize_model_before_running(context, HighsModelStatus::SolveError);', 'highs_', 'killed', 'phase8'),
++    ('P8-M263 applyMods: infinite cost mods not undone', 'lp_data/highs.rs', '            self.model_mods_applied_ = true;\n            context.undo_mods = true;\n        }\n\n        let mut made_semi_variable_mods', '            self.model_mods_applied_ = true;\n        }\n\n        let mut made_semi_variable_mods', 'highs_', 'killed', 'phase8'),
++    ('P8-M264 applyMods: semi-variables relaxed when not solving the relaxation', 'lp_data/highs.rs', '        if opt_rc.borrow().solve_relaxation {\n            // Solving just the relaxation, so relax any semi-variables', '        if !opt_rc.borrow().solve_relaxation {\n            // Solving just the relaxation, so relax any semi-variables', 'highs_', 'killed', 'phase8'),
++    ('P8-M265 applyMods: semi-variable mods not undone', 'lp_data/highs.rs', '        if made_semi_variable_mods {\n            // recordMods\n            self.model_mods_applied_ = true;\n            context.undo_mods = true;', '        if made_semi_variable_mods {\n            // recordMods\n            self.model_mods_applied_ = true;', 'highs_', 'killed', 'phase8'),
++    ('P8-M266 beforeRunning: basis kept', 'lp_data/highs.rs', '        self.invalidate_solution();\n        self.invalidate_basis();\n        let mut undo_status = HighsStatus::Ok;', '        self.invalidate_solution();\n        let mut undo_status = HighsStatus::Ok;', 'highs_', 'killed', 'phase8'),
++    ('P8-M267 undoMods: infinite costs not restored', 'lp_data/highs.rs', '        // Restore any infinite costs\n        self.restore_inf_cost(return_status);', '        // Restore any infinite costs', 'highs_', 'killed', 'phase8'),
++    ('P8-M268 undoMods: semi-variable mods not unapplied', 'lp_data/highs.rs', '        self.model_.lp_.unapply_mods();\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M269 prepare: no columns is optimal', 'lp_data/highs.rs', '            self.set_highs_model_status_and_clear_solution_and_basis(HighsModelStatus::ModelEmpty);', '            self.set_highs_model_status_and_clear_solution_and_basis(HighsModelStatus::Optimal);', 'highs_', 'killed', 'phase8'),
++    ('P8-M270 prepare: no rows taken as empty', 'lp_data/highs.rs', '        if self.model_.lp_.num_col_ == 0 {\n            self.set_highs_model_status_and_clear_solution_and_basis', '        if self.model_.lp_.num_col_ == 0 || self.model_.lp_.num_row_ == 0 {\n            self.set_highs_model_status_and_clear_solution_and_basis', 'highs_', 'killed', 'phase8'),
++    ('P8-M271 prepare: infeasible bounds are unbounded', 'lp_data/highs.rs', '        if self.processed_bounds_finds_infeasibility() {\n            self.set_highs_model_status_and_clear_solution_and_basis(HighsModelStatus::Infeasible);', '        if self.processed_bounds_finds_infeasibility() {\n            self.set_highs_model_status_and_clear_solution_and_basis(HighsModelStatus::Unbounded);', 'highs_', 'killed', 'phase8'),
++    ('P8-M272 prepare: model name message', 'lp_data/highs.rs', '"Solving model: %s\\n"', '"Solving model %s\\n"', 'highs_', 'killed', 'phase8'),
++    ('P8-M273 QP: MIQP error when solving the relaxation', 'lp_data/highs.rs', '        if self.model_.is_mip() && !opt_rc.borrow().solve_relaxation {\n            highs_log_user(&opt_rc.borrow().log_options, HighsLogType::Error, "Cannot solve MIQP', '        if self.model_.is_mip() {\n            highs_log_user(&opt_rc.borrow().log_options, HighsLogType::Error, "Cannot solve MIQP', 'highs_', 'killed', 'phase8'),
++    ('P8-M274 QP: non-convex check skipped', 'lp_data/highs.rs', '        if !ok_hessian_diagonal(&opt_rc.borrow(), &self.model_.hessian_, self.model_.lp_.sense_) {', '        if false {', 'highs_', 'killed', 'phase8'),
++    ('P8-M275 MIP: relaxation message', 'lp_data/highs.rs', '"Solving LP relaxation since solve_relaxation is true\\n"', '"Solving LP relaxation since solve_relaxation is set\\n"', 'highs_', 'killed', 'phase8'),
++    ('P8-M276 MIP: relaxation goes to the MIP solver', 'lp_data/highs.rs', '        if opt_rc.borrow().solve_relaxation {\n            // Solving just the relaxation, with any semi-variables relaxed', '        if false {\n            // Solving just the relaxation, with any semi-variables relaxed', 'highs_', 'killed', 'phase8'),
++    ('P8-M277 LP: basis not refined', 'lp_data/highs.rs', '            if self.basis_.useful {\n                refine_basis(&self.model_.lp_, &self.solution_, &mut self.basis_);\n            }\n            if self.lp_solve_original', '            if self.lp_solve_original', 'highs_', 'killed', 'phase8'),
++    ('P8-M278 lpSetup: no warning for an LP-invalid solver', 'lp_data/highs.rs', '        if !solver_valid_for_lp(&opt_rc.borrow().solver) {\n            warn_solver_invalid(&opt_rc.borrow(), "LP");', '        if false {\n            warn_solver_invalid(&opt_rc.borrow(), "LP");', 'highs_', 'killed', 'phase8'),
++    ('P8-M279 lpSetup: ICrash ignored', 'lp_data/highs.rs', '        if opt_rc.borrow().icrash {\n            let icrash_status = self.lp_icrash();', '        if false {\n            let icrash_status = self.lp_icrash();', 'highs_', 'killed', 'phase8'),
++    ('P8-M280 lpICrash: strategy message', 'lp_data/highs.rs', '"ICrash error: unknown strategy.\\n"', '"ICrash error: unknown strategy\\n"', 'highs_', 'killed', 'phase8'),
++    ('P8-M281 lpICrash: callICrash note dropped (port-only)', 'lp_data/highs.rs', '        ub::not_ported("callICrash (Phase 9)");\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M282 parseICrashStrategy: not lower-cased', 'lp_data/highs.rs', '    let lower: Vec<u8> = lower.iter().map(|c| c.to_ascii_lowercase()).collect();\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M283 lpSetup: choose does not use the basis', 'lp_data/highs.rs', '            o.solver == K_SIMPLEX_STRING || o.solver == K_HIGHS_CHOOSE_STRING\n', '            o.solver == K_SIMPLEX_STRING\n', 'highs_', 'killed', 'phase8'),
++    ('P8-M284 lpSetup: basis from a solution even with a valid basis', 'lp_data/highs.rs', '            if !self.basis_.valid && self.solution_.value_valid {', '            if self.solution_.value_valid {', 'highs_', 'killed', 'phase8'),
++    ('P8-M285 lpUsePresolve: unconstrained means no rows', 'lp_data/highs.rs', '        let unconstrained_lp = lp.num_nz() == 0;', '        let unconstrained_lp = lp.num_row_ == 0;', 'highs_', 'killed', 'phase8'),
++    ('P8-M286 lpUsePresolve: presolve used for an unconstrained LP', 'lp_data/highs.rs', '        if !((has_basis && context.lp_state.solver_will_use_basis) || without_presolve || unconstrained_lp) {', '        if !((has_basis && context.lp_state.solver_will_use_basis) || without_presolve) {', 'highs_', 'killed', 'phase8'),
++    ('P8-M287 lpUsePresolve: basis message without presolve', 'lp_data/highs.rs', '"Solving LP with useful basis".to_string();', '"Solving LP with a useful basis".to_string();', 'highs_', 'killed', 'phase8'),
++    ('P8-M288 lpUsePresolve: basis message with presolve', 'lp_data/highs.rs', '"Solving LP with useful basis so presolve not used"', '"Solving LP with useful basis, so presolve not used"', 'highs_', 'killed', 'phase8'),
++    # Unreached: HEkk's lp_name_ is printed only by the simplex analysis reports (highs_analysis_level with the solver-summary or NLA-data bits), outside the gate's domain (levels 0 and 1, H47).
++    ('P8-M289 lpSolveOriginal: EKK LP name not set', 'lp_data/highs.rs', '        self.ekk_instance_.lp_name_ = lp_name.as_bytes().to_vec();\n        let (call_status, time) = self.lp_timed_solve(context, which, message);', '        let (call_status, time) = self.lp_timed_solve(context, which, message);', 'highs_', 'equivalent', 'phase8'),
++    ('P8-M290 lpTimedSolve: original LP time read before the solve', 'lp_data/highs.rs', '        time += self.timer_.borrow().read(solve_clock);\n        (call_status, time)', '        (call_status, time)', 'highs_', 'killed', 'phase8'),
++    ('P8-M291 lpFinish: no KKT check', 'lp_data/highs.rs', '            self.call_lp_kkt_check(LpWhich::Incumbent, "");\n            self.info_.valid = true;\n        }\n\n        self.lp_report_times', '            self.info_.valid = true;\n        }\n\n        self.lp_report_times', 'highs_', 'killed', 'phase8'),
++    ('P8-M292 lpFinish: info not valid', 'lp_data/highs.rs', '            self.call_lp_kkt_check(LpWhich::Incumbent, "");\n            self.info_.valid = true;\n        }\n\n        self.lp_report_times', '            self.call_lp_kkt_check(LpWhich::Incumbent, "");\n        }\n\n        self.lp_report_times', 'highs_', 'killed', 'phase8'),
++    # Equivalent: context.status is read after lpFinish only by returnFromOptimizeModel's dev log comparing it with the model status's status; a probe over the whole gate found lpSolveOriginal's status always equal to that, since solveLp's return status is interpreted from the same model status and lpSetup's earlier statuses are OK or end the run.
++    ('P8-M293 lpFinish: status not from the model status', 'lp_data/highs.rs', '        context.status = highs_status_from_highs_model_status(self.model_status_);\n    }', '    }', 'highs_', 'equivalent', 'phase8'),
++    # Unreached: postsolve_iteration_count is -1 unless lpCleanupOriginal hot-starts after a postsolve that recovered a basis (needs the presolve component and postsolve: Phase 9).
++    ('P8-M294 lpReportTimes: postsolve count printed when zero', 'lp_data/highs.rs', '        if lp_state.postsolve_iteration_count < 0 {', '        if lp_state.postsolve_iteration_count <= 0 {', 'highs_', 'equivalent', 'phase8'),
++    ('P8-M295 lpReportTimes: Time line text', 'lp_data/highs.rs', '"Time           : %8.2f\\n"', '"Time          : %8.2f\\n"', 'highs_', 'killed', 'phase8'),
++    ('P8-M296 lpReportTimes: no line end', 'lp_data/highs.rs', '            highs_log_dev(log_options, info, "\\n", &[]);\n            let rlv_time_difference', '            let rlv_time_difference', 'highs_', 'killed', 'phase8'),
++    ('P8-M297 lpReportTimes: Time line before Postsolve', 'lp_data/highs.rs', '        if lp_state.postsolve_iteration_count < 0 {\n            highs_log_dev(log_options, info, "Postsolve  : \\n", &[]);\n        } else {\n            highs_log_dev(log_options, info, &hf("Postsolve  : %{H}\\n"), &[hi(lp_state.postsolve_iteration_count)]);\n        }\n        if solve_time > 0.0 {\n            highs_log_dev(log_options, info, "Time           : %8.2f\\n", &[Arg::F(solve_time)]);\n        }', '        if solve_time > 0.0 {\n            highs_log_dev(log_options, info, "Time           : %8.2f\\n", &[Arg::F(solve_time)]);\n        }\n        if lp_state.postsolve_iteration_count < 0 {\n            highs_log_dev(log_options, info, "Postsolve  : \\n", &[]);\n        } else {\n            highs_log_dev(log_options, info, &hf("Postsolve  : %{H}\\n"), &[hi(lp_state.postsolve_iteration_count)]);\n        }', 'highs_', 'killed', 'phase8'),
++    ('P8-M298 lpPresolve: no reductions report', 'lp_data/highs.rs', '            report_presolve_reductions(&o.log_options, presolve_status, lp, &self.presolve_.data_.reduced_lp_);\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M299 lpPresolve: presolved column count not recorded', 'lp_data/highs.rs', '        self.run_data_.presolved_model_num_col = reduced_lp.num_col_;\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M300 lpHandlePresolveStatus: timeout is an interrupt', 'lp_data/highs.rs', '                self.set_highs_model_status_and_clear_solution_and_basis(HighsModelStatus::TimeLimit);', '                self.set_highs_model_status_and_clear_solution_and_basis(HighsModelStatus::Interrupt);', 'highs_', 'killed', 'phase8'),
++    ('P8-M301 lpHandlePresolveStatus: timeout status OK', 'lp_data/highs.rs', '"Presolve reached timeout\\n", &[]);\n                context.status = HighsStatus::Warning;', '"Presolve reached timeout\\n", &[]);\n                context.status = HighsStatus::Ok;', 'highs_', 'killed', 'phase8'),
++    ('P8-M302 runPresolve: presolve off forced too', 'lp_data/highs.rs', '        if opt_rc.borrow().presolve == K_HIGHS_OFF_STRING && !force_presolve {', '        if opt_rc.borrow().presolve == K_HIGHS_OFF_STRING {', 'highs_', 'killed', 'phase8'),
++    ('P8-M303 runPresolve: zero time limit is a limit', 'lp_data/highs.rs', '            if o.time_limit > 0.0 && o.time_limit < K_HIGHS_INF {\n                let left = o.time_limit - start_presolve;', '            if o.time_limit >= 0.0 && o.time_limit < K_HIGHS_INF {\n                let left = o.time_limit - start_presolve;', 'highs_', 'killed', 'phase8'),
++    ('P8-M304 runPresolve: no time limit check', 'lp_data/highs.rs', '                if left <= 0.0 {\n                    highs_log_dev(&o.log_options, HighsLogType::Error, "Time limit reached while reading in matrix\\n", &[]);', '                if left < -1.0 {\n                    highs_log_dev(&o.log_options, HighsLogType::Error, "Time limit reached while reading in matrix\\n", &[]);', 'highs_', 'killed', 'phase8'),
++    ('P8-M305 runPresolve: presolve component note dropped (port-only)', 'lp_data/highs.rs', '            ub::not_ported("PresolveComponent::init and run (Phase 9)");\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M306 runPresolve: MIP presolve note dropped (port-only)', 'lp_data/highs.rs', '            ub::not_ported("HighsMipSolver::runMipPresolve (Phase 11)");\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M307 presolve: infinite cost check skipped', 'lp_data/highs.rs', '            if self.model_.lp_.needs_mods(o.infinite_cost) {', '            if false {', 'highs_', 'killed', 'phase8'),
++    ('P8-M308 presolve: empty model reduced to empty', 'lp_data/highs.rs', '        if self.model_.is_empty() {\n            self.model_presolve_status_ = HighsPresolveStatus::NotReduced;', '        if self.model_.is_empty() {\n            self.model_presolve_status_ = HighsPresolveStatus::ReducedToEmpty;', 'highs_', 'killed', 'phase8'),
++    ('P8-M309 presolve: not reduced leaves the presolved model', 'lp_data/highs.rs', '                    self.presolved_model_ = self.model_.clone();\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M310 presolve: timeout returns OK', 'lp_data/highs.rs', '                using_reduced_lp = true;\n                return_status = HighsStatus::Warning;', '                using_reduced_lp = true;\n                return_status = HighsStatus::Ok;', 'highs_', 'killed', 'phase8'),
++    ('P8-M311 presolve: sense not flipped', 'lp_data/highs.rs', '            if self.presolved_model_.lp_.sense_ != self.model_.lp_.sense_ {', '            if self.presolved_model_.lp_.sense_ == self.model_.lp_.sense_ {', 'highs_', 'killed', 'phase8'),
++    ('P8-M312 returnFromOptimizeModel: mismatch reported when equal', 'lp_data/highs.rs', '        if return_status != run_return_status {\n            let text = self.model_status_to_string(self.model_status_);', '        if return_status == run_return_status {\n            let text = self.model_status_to_string(self.model_status_);', 'highs_', 'killed', 'phase8'),
++    ('P8-M313 returnFromOptimizeModel: empty model keeps the info', 'lp_data/highs.rs', '            M::ModelEmpty => {\n                self.invalidate_info();', '            M::ModelEmpty => {', 'highs_', 'killed', 'phase8'),
++    ('P8-M314 returnFromOptimizeModel: unbounded-or-infeasible permitted when not allowed', 'lp_data/highs.rs', '                if o.allow_unbounded_or_infeasible\n', '                if !o.allow_unbounded_or_infeasible\n', 'highs_', 'killed', 'phase8'),
++    # Unreached: needs kUnboundedOrInfeasible with allow_unbounded_or_infeasible off for a MIP, which only the MIP solver (Phase 11) or IPX without crossover (Phase 10) return; the dual simplex's kUnboundedOrInfeasible is resolved by the primal simplex when the option is off (a probe over the whole gate saw the status 82 times, all with the option on).
++    ('P8-M315 returnFromOptimizeModel: MIP relaxation not exempt', 'lp_data/highs.rs', '                    || o.solver == K_PDLP_STRING\n                    || self.model_.is_mip()\n', '                    || o.solver == K_PDLP_STRING\n', 'highs_', 'equivalent', 'phase8'),
++    # Unreached: needs kUnboundedOrInfeasible with allow_unbounded_or_infeasible off, which only IPX without crossover (Phase 10) returns; the simplex resolves it with the primal simplex when the option is off (see P8-M315).
++    ('P8-M316 returnFromOptimizeModel: not-permitted is a warning', 'lp_data/highs.rs', '                    return_status = HighsStatus::Error;\n                }\n            }\n            // Finally consider the warning returns', '                    return_status = HighsStatus::Warning;\n                }\n            }\n            // Finally consider the warning returns', 'highs_', 'equivalent', 'phase8'),
++    ('P8-M317 returnFromOptimizeModel: still running', 'lp_data/highs.rs', '        self.optimize_model_running_ = false;\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M318 returnFromOptimizeModel: mods not undone', 'lp_data/highs.rs', '        // Undo any mods applied by optimizeModelApplyMods()\n        self.optimize_model_undo_mods(context, &mut return_status);', '        // Undo any mods applied by optimizeModelApplyMods()', 'highs_', 'killed', 'phase8'),
++    ('P8-M319 returnFromOptimizeModel: MIP relaxation not reported', 'lp_data/highs.rs', '        let solved_as_mip = self.model_.is_mip() && !opt_rc.borrow().solve_relaxation;', '        let solved_as_mip = self.model_.is_mip();', 'highs_', 'killed', 'phase8'),
++    # Equivalent: every line of reportSolvedLpQpStats goes through highsLogUser, which returns at once when output_flag is off (HighsIO.cpp:112); the only other statement is a read of the run clock, which changes nothing.
++    ('P8-M320 reportSolvedLpQpStats: output flag ignored', 'lp_data/highs.rs', '        let o = self.options_.borrow();\n        if !o.output_flag.get() {\n            return;\n        }\n        let log_options = &o.log_options;\n        let info = HighsLogType::Info;\n        if !self.model_.lp_.model_name_', '        let o = self.options_.borrow();\n        let log_options = &o.log_options;\n        let info = HighsLogType::Info;\n        if !self.model_.lp_.model_name_', 'highs_', 'equivalent', 'phase8'),
++    ('P8-M321 reportSolvedLpQpStats: model name always', 'lp_data/highs.rs', '        if !self.model_.lp_.model_name_.is_empty() {\n            highs_log_user(log_options, info, "Model name', '        if true {\n            highs_log_user(log_options, info, "Model name', 'highs_', 'killed', 'phase8'),
++    ('P8-M322 reportSolvedLpQpStats: info validity inverted', 'lp_data/highs.rs', '        let i = &self.info_;\n        if i.valid {', '        let i = &self.info_;\n        if !i.valid {', 'highs_', 'killed', 'phase8'),
++    ('P8-M323 reportSolvedLpQpStats: objective format', 'lp_data/highs.rs', '"Objective value     : %17.10e\\n"', '"Objective value     : %17.9e\\n"', 'highs_', 'killed', 'phase8'),
++    ('P8-M324 reportSolvedLpQpStats: P-D error without dual values', 'lp_data/highs.rs', '        if self.solution_.dual_valid && i.primal_dual_objective_error < K_HIGHS_INF {', '        if i.primal_dual_objective_error < K_HIGHS_INF {', 'highs_', 'killed', 'phase8'),
++    ('P8-M325 reportSolvedLpQpStats: run time when timeless', 'lp_data/highs.rs', '        if !o.timeless_log {\n            let run_time = self.timer_.borrow().read(0);', '        if o.timeless_log {\n            let run_time = self.timer_.borrow().read(0);', 'highs_', 'killed', 'phase8'),
++    ('P8-M326 setCallback: cleared without the columns', 'lp_data/highs.rs', '            cb.clear_for_num_col(num_col);', '            cb.clear();', 'highs_', 'killed', 'phase8'),
++    ('P8-M327 setCallback: logging callback active', 'lp_data/highs.rs', '        o.log_options.user_callback_active = false;\n        HighsStatus::Ok\n    }\n\n    /// `setCallback(c_callback', '        o.log_options.user_callback_active = true;\n        HighsStatus::Ok\n    }\n\n    /// `setCallback(c_callback', 'highs_', 'killed', 'phase8'),
++    ('P8-M328 setCallback: log type not passed (H66)', 'lp_data/highs.rs', 'let data_out = HighsCallbackOutput { log_type: log_out.log_type as HighsInt, ..HighsCallbackOutput::default() };', 'let data_out = HighsCallbackOutput { log_type: 0, ..HighsCallbackOutput::default() };', 'highs_', 'killed', 'phase8'),
++    ('P8-M329 startCallback: last type rejected', 'lp_data/highs.rs', '    pub fn start_callback(&mut self, callback_type: i32) -> HighsStatus {\n        let callback_type_ok = (K_CALLBACK_MIN..=K_CALLBACK_MAX).contains(&callback_type);', '    pub fn start_callback(&mut self, callback_type: i32) -> HighsStatus {\n        let callback_type_ok = (K_CALLBACK_MIN..K_CALLBACK_MAX).contains(&callback_type);', 'highs_', 'killed', 'phase8'),
++    ('P8-M330 startCallback: type not activated', 'lp_data/highs.rs', '        self.callback_.borrow_mut().active[callback_type as usize] = true;\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M331 startCallback: logging activity by the interrupt type', 'lp_data/highs.rs', '        if callback_type == K_CALLBACK_LOGGING {\n            self.options_.borrow_mut().log_options.user_callback_active = true;', '        if callback_type == K_CALLBACK_SIMPLEX_INTERRUPT {\n            self.options_.borrow_mut().log_options.user_callback_active = true;', 'highs_', 'killed', 'phase8'),
++    ('P8-M332 stopCallback: no callback is an error', 'lp_data/highs.rs', '"Cannot stop callback when user_callback not defined\\n",\n                &[],\n            );\n            return HighsStatus::Warning;', '"Cannot stop callback when user_callback not defined\\n",\n                &[],\n            );\n            return HighsStatus::Error;', 'highs_', 'killed', 'phase8'),
++    ('P8-M333 stopCallback: type stays active', 'lp_data/highs.rs', '        self.callback_.borrow_mut().active[callback_type as usize] = false;\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M334 stopCallback: logging stays active', 'lp_data/highs.rs', '        if callback_type == K_CALLBACK_LOGGING {\n            self.options_.borrow_mut().log_options.user_callback_active = false;', '        if callback_type == K_CALLBACK_LOGGING {\n            let _ = 0;', 'highs_', 'killed', 'phase8'),
++    ('P8-M335 clearForNumCol: user solution zero', 'lp_data/highs_callback.rs', '        self.data_in.user_solution = vec![K_HIGHS_UNDEFINED; num_col.max(0) as usize];', '        self.data_in.user_solution = vec![0.0; num_col.max(0) as usize];', 'highs_', 'killed', 'phase8'),
++    ('P8-M336 clearForNumCol: active types kept', 'lp_data/highs_callback.rs', '    pub fn clear_for_num_col(&mut self, num_col: HighsInt) {\n        self.user_callback = None;\n        self.active = vec![false; K_NUM_CALLBACK_TYPE as usize];', '    pub fn clear_for_num_col(&mut self, num_col: HighsInt) {\n        self.user_callback = None;', 'highs_', 'killed', 'phase8'),
++    ('P8-M337 clearForNumCol: interrupt kept', 'lp_data/highs_callback.rs', '        self.data_in.user_solution = vec![K_HIGHS_UNDEFINED; num_col.max(0) as usize];\n        self.data_in.user_interrupt = false;', '        self.data_in.user_solution = vec![K_HIGHS_UNDEFINED; num_col.max(0) as usize];', 'highs_', 'killed', 'phase8'),
++    ('P8-M338 setCallback C: note dropped (port-only)', 'lp_data/highs.rs', '        ub::not_ported("Highs::setCallback with a C callback (C API, Phase 15)");\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M339 getDualObjectiveValue: warning without a value', 'lp_data/highs.rs', '        if have_dual_objective_value {\n            HighsStatus::Ok\n        } else {\n            HighsStatus::Error', '        if have_dual_objective_value {\n            HighsStatus::Ok\n        } else {\n            HighsStatus::Warning', 'highs_', 'killed', 'phase8'),
++    ('P8-M340 postsolve: not presolved cannot be postsolved', 'lp_data/highs.rs', '        let can_run_postsolve = s_ == HighsPresolveStatus::NotPresolved\n            || s_ == HighsPresolveStatus::NotReduced', '        let can_run_postsolve = s_ == HighsPresolveStatus::NotReduced', 'highs_', 'killed', 'phase8'),
++    ('P8-M341 postsolve: timeout cannot be postsolved', 'lp_data/highs.rs', '            || s_ == HighsPresolveStatus::ReducedToEmpty\n            || s_ == HighsPresolveStatus::Timeout;', '            || s_ == HighsPresolveStatus::ReducedToEmpty;', 'highs_', 'killed', 'phase8'),
++    # Unreached: before the postsolve stack's undo (Phase 9), the error returns of callRunPostsolve change nothing that returnFromHighs checks or resizes (the solution and basis were sized by the previous call's returnFromHighs, and the run clock is stopped), so its checks find nothing to do; needs a recovered solution (Phase 9).
++    ('P8-M342 postsolve: no return checks', 'lp_data/highs.rs', '        let return_status = self.call_run_postsolve(solution, basis);\n        if !already_profiling {\n            self.clear_profiling();\n        }\n        self.return_from_highs(return_status)', '        let return_status = self.call_run_postsolve(solution, basis);\n        if !already_profiling {\n            self.clear_profiling();\n        }\n        return_status', 'highs_', 'equivalent', 'phase8'),
++    ('P8-M343 callRunPostsolve: longer solution accepted', 'lp_data/highs.rs', '        if solution.col_value.len() as HighsInt != presolved_num_col {', '        if (solution.col_value.len() as HighsInt) < presolved_num_col {', 'highs_', 'killed', 'phase8'),
++    # Unreached: presolve's reduced LP is empty in stage 8c (presolve_.clear(), no component), and a basis with empty statuses is consistent with it, so with or without the valid flag the call reaches the undo stub (Phase 9); needs a reduced LP with rows or columns.
++    ('P8-M344 callRunPostsolve: valid flag alone is no basis', 'lp_data/highs.rs', '        let basis_supplied = !basis.col_status.is_empty() || !basis.row_status.is_empty() || basis.valid;', '        let basis_supplied = !basis.col_status.is_empty() || !basis.row_status.is_empty();', 'highs_', 'equivalent', 'phase8'),
++    ('P8-M345 callRunPostsolve: solution not marked valid', 'lp_data/highs.rs', '        self.presolve_.data_.recovered_solution_.value_valid = true;\n\n        if self.model_.is_mip() && !basis.valid {', '\n        if self.model_.is_mip() && !basis.valid {', 'highs_', 'killed', 'phase8'),
++    ('P8-M346 runPostsolve: undo note dropped (port-only)', 'lp_data/highs.rs', '        ub::not_ported("HighsPostsolveStack::undo (Phase 9)");\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M347 completeSolution: integer values not fixed', 'lp_data/highs.rs', '                        lp.col_lower_[i_col] = primal;\n                        lp.col_upper_[i_col] = primal;', '                        lp.col_lower_[i_col] = primal;', 'highs_', 'killed', 'phase8'),
++    # Equivalent: the LP branch is reached only when every discrete column has been fixed, and fixing sets its integrality to continuous, so clearing the vector changes only its length; nothing in the nested run tells an all-continuous vector from an empty one, and the vector is restored afterwards.
++    ('P8-M348 completeSolution: integrality kept for the LP', 'lp_data/highs.rs', '                    // Solve an LP, so clear all integrality\n                    self.model_.lp_.integrality_.clear();', '                    // Solve an LP, so clear all integrality', 'highs_', 'equivalent', 'phase8'),
++    ('P8-M349 completeSolution: mip_max_nodes not restored', 'lp_data/highs.rs', '            // ... remembering to recover the original value of mip_max_nodes\n            options_undo.reset(&mut opt_rc.borrow_mut());', '            // ... remembering to recover the original value of mip_max_nodes', 'highs_', 'killed', 'phase8'),
++    ('P8-M350 completeSolution: upper bounds not recovered', 'lp_data/highs.rs', '        self.model_.lp_.col_upper_ = save_col_upper;\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M351 callSolveLp: model status not extracted', 'lp_data/highs.rs', '        let model_status = solver_object.model_status_;\n        self.model_status_ = model_status;\n\n        return_status\n    }\n\n    /// `callSolveMip', '        let model_status = solver_object.model_status_;\n        let _ = model_status;\n\n        return_status\n    }\n\n    /// `callSolveMip', 'highs_', 'killed', 'phase8'),
++    ('P8-M352 initializeMultiThreading: threads 0 after start is an error', 'lp_data/highs.rs', '        if o.threads != 0 && self.max_threads_ != o.threads {', '        if self.max_threads_ != o.threads {', 'highs_', 'killed', 'phase8'),
++    # Equivalent: both scheduler lines are highsLogDev lines, which print nothing when log_dev_level is 0; available_core_count only reads /proc and /sys.
++    ('P8-M353 initializeMultiThreading: scheduler line without dev logging', 'lp_data/highs.rs', '        if o.output_flag.get() && o.log_dev_level.get() != 0 {', '        if o.output_flag.get() {', 'highs_', 'equivalent', 'phase8'),
++    ('P8-M354 initializeMultiThreading: running line text', 'lp_data/highs.rs', '"Running with %d thread(s)\\n"', '"Running with %d threads\\n"', 'highs_', 'killed', 'phase8'),
++    ('P8-M355 getThreadSchedulerNumThreads: one without a scheduler', 'lp_data/highs.rs', '        if !parallel::is_running() {\n            return 0;', '        if !parallel::is_running() {\n            return 1;', 'highs_', 'killed', 'phase8'),
++    ('P8-M356 resetGlobalScheduler: no-op', 'lp_data/highs.rs', '        Self::reset_thread_scheduler(blocking);\n', '        let _ = blocking;\n', 'highs_', 'killed', 'phase8'),
++    ('P8-M357 initialize_scheduler: core count is one', 'parallel/mod.rs', '        num_threads = available_core_count() as i32;', '        num_threads = 1;', 'highs_', 'killed', 'phase8'),
++    ('P8-M358 initializeProfiling: sub-solver profiling always', 'lp_data/highs.rs', '            let sub_solver = o.log_dev_level.get() > 0;', '            let sub_solver = o.log_dev_level.get() >= 0;', 'highs_', 'killed', 'phase8'),
++    ('P8-M359 reportProfiling: line text', 'lp_data/highs_interface.rs', '"\\nMIP sub-solver profiling: number of threads used = %d\\n"', '"\\nMIP sub-solver profiling: threads used = %d\\n"', 'highs_', 'killed', 'phase8'),
++    ('P8-M360 basisForSolution: dual tolerance', 'lp_data/highs_interface.rs', '            let tol = o.primal_feasibility_tolerance;', '            let tol = o.dual_feasibility_tolerance;', 'highs_', 'killed', 'phase8'),
++    ('P8-M361 basisForSolution: upper checked first for columns', 'lp_data/highs_interface.rs', '                if (lp.col_lower_[i_col] - self.solution_.col_value[i_col]).abs() <= tol {\n                    basis.col_status.push(HighsBasisStatus::Lower);\n                } else if (lp.col_upper_[i_col] - self.solution_.col_value[i_col]).abs() <= tol {\n                    basis.col_status.push(HighsBasisStatus::Upper);', '                if (lp.col_upper_[i_col] - self.solution_.col_value[i_col]).abs() <= tol {\n                    basis.col_status.push(HighsBasisStatus::Upper);\n                } else if (lp.col_lower_[i_col] - self.solution_.col_value[i_col]).abs() <= tol {\n                    basis.col_status.push(HighsBasisStatus::Lower);', 'highs_', 'killed', 'phase8'),
++    ('P8-M362 basisForSolution: basic rows counted with columns', 'lp_data/highs_interface.rs', '            let num_basic_row = num_basic - num_basic_col;', '            let num_basic_row = num_basic;', 'highs_', 'killed', 'phase8'),
++    ('P8-M363 zeroIterationCounts: simplex count kept', 'lp_data/highs_interface.rs', '        self.info_.simplex_iteration_count = 0;\n', '', 'highs_', 'killed', 'phase8'),
++    # Unreached: callLpKktCheck is called for the reduced LP only in lpPostsolve after a strict reduction (needs the presolve component: Phase 9).
++    ('P8-M364 callLpKktCheck: on the reduced LP', 'lp_data/highs_interface.rs', '        let lp = match which {\n            LpWhich::Incumbent => &self.model_.lp_,\n            LpWhich::Reduced => &self.presolve_.data_.reduced_lp_,\n        };\n        let o = self.options_.borrow();\n        lp_kkt_check', '        let lp = match which {\n            LpWhich::Incumbent => &self.model_.lp_,\n            LpWhich::Reduced => &self.model_.lp_,\n        };\n        let o = self.options_.borrow();\n        lp_kkt_check', 'highs_', 'equivalent', 'phase8'),
++    ('P8-M365 handleInfCost: only +inf is infinite', 'lp_data/highs_interface.rs', '                if cost > -inf_cost && cost < inf_cost {', '                if cost < inf_cost {', 'highs_', 'killed', 'phase8'),
++    ('P8-M366 handleInfCost: integer bounds not rounded', 'lp_data/highs_interface.rs', '                    lower = lower.ceil();\n                    upper = upper.floor();', '                    upper = upper.floor();', 'highs_', 'killed', 'phase8'),
++    ('P8-M367 handleInfCost: minimize -inf fixes the upper bound', 'lp_data/highs_interface.rs', '                            if k != 0 {\n                                lp.col_lower_[i_col] = upper;\n                            }\n                        } else {\n                            highs_log_user(\n                                &o.log_options,\n                                HighsLogType::Error,\n                                "Cannot minimize with a cost on variable %d of %g and upper', '                            if k != 0 {\n                                lp.col_upper_[i_col] = upper;\n                            }\n                        } else {\n                            highs_log_user(\n                                &o.log_options,\n                                HighsLogType::Error,\n                                "Cannot minimize with a cost on variable %d of %g and upper', 'highs_', 'killed', 'phase8'),
++    ('P8-M368 handleInfCost: cost kept', 'lp_data/highs_interface.rs', '                    lp.col_cost_[i_col] = 0.0;\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M369 restoreInfCost: basis status at lower and upper swapped', 'lp_data/highs_interface.rs', '                if lp.col_lower_[i_col] == lower {\n                    basis.col_status[i_col] = HighsBasisStatus::Lower;', '                if lp.col_lower_[i_col] != lower {\n                    basis.col_status[i_col] = HighsBasisStatus::Lower;', 'highs_', 'killed', 'phase8'),
++    ('P8-M370 restoreInfCost: objective term subtracted', 'lp_data/highs_interface.rs', '                self.info_.objective_function_value += value * cost;', '                self.info_.objective_function_value -= value * cost;', 'highs_', 'killed', 'phase8'),
++    ('P8-M371 restoreInfCost: unbounded made unknown', 'lp_data/highs_interface.rs', '        if self.model_status_ == HighsModelStatus::Infeasible {\n            // Model is infeasible with the infinite cost', '        if self.model_status_ == HighsModelStatus::Unbounded {\n            // Model is infeasible with the infinite cost', 'highs_', 'killed', 'phase8'),
++    ('P8-M372 restoreInfCost: return status kept', 'lp_data/highs_interface.rs', '            *return_status = highs_status_from_highs_model_status(self.model_status_);\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M373 userScale: either scale zero skips', 'lp_data/highs_interface.rs', '            if o.user_objective_scale == 0 && o.user_bound_scale == 0 {\n                return HighsStatus::Ok;\n            }\n            if self.model_.hessian_.is_oracle()', '            if o.user_objective_scale == 0 || o.user_bound_scale == 0 {\n                return HighsStatus::Ok;\n            }\n            if self.model_.hessian_.is_oracle()', 'highs_', 'killed', 'phase8'),
++    ('P8-M374 userScale: excessive scaling applied', 'lp_data/highs_interface.rs', '        if self.user_scale_model(data) == HighsStatus::Error {\n            return HighsStatus::Error;\n        }\n        // ... and the solution', '        let _ = self.user_scale_model(data);\n        // ... and the solution', 'highs_', 'killed', 'phase8'),
++    ('P8-M375 userScale: solution not scaled', 'lp_data/highs_interface.rs', '        self.user_scale_solution(data, false);\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M376 userScale: not marked applied', 'lp_data/highs_interface.rs', '        data.applied = true;\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M377 userUnscale: objective scale sign kept', 'lp_data/highs_interface.rs', '        data.user_objective_scale *= -1;\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M378 userUnscale: KKT not updated', 'lp_data/highs_interface.rs', '        let update_kkt = true;', '        let update_kkt = false;', 'highs_', 'killed', 'phase8'),
++    ('P8-M379 userUnscale: KKT warning for any status', 'lp_data/highs_interface.rs', '        if self.model_status_ == HighsModelStatus::Optimal && unscale_status != HighsStatus::Ok {', '        if unscale_status != HighsStatus::Ok {', 'highs_', 'killed', 'phase8'),
++    ('P8-M380 userScaleModel: applied in the check pass', 'lp_data/highs_interface.rs', '        user_scale_lp(&mut self.model_.lp_, data, false);', '        user_scale_lp(&mut self.model_.lp_, data, true);', 'highs_', 'killed', 'phase8'),
++    ('P8-M381 userScaleModel: Hessian not scaled', 'lp_data/highs_interface.rs', '        user_scale_hessian(&mut self.model_.hessian_, data, true);\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M382 userScaleSolution: integer columns scaled', 'lp_data/highs_interface.rs', '                if has_integrality && lp.integrality_[i_col] != HighsVarType::Continuous {\n                    continue;\n                }', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M383 userScaleSolution: row values not scaled', 'lp_data/highs_interface.rs', '                self.solution_.row_value[i_row] *= bound_scale_value;\n', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M384 userScaleSolution: duals scaled by the bound scale', 'lp_data/highs_interface.rs', '                self.solution_.col_dual[i_col] *= objective_scale_value;', '                self.solution_.col_dual[i_col] *= bound_scale_value;', 'highs_', 'killed', 'phase8'),
++    ('P8-M385 userScaleSolution: KKT failures not a warning', 'lp_data/highs_interface.rs', '        if report_kkt_failures(&self.model_.lp_, &opt_rc.borrow(), &self.info_, b"After removing user scaling") {\n            HighsStatus::Warning', '        if report_kkt_failures(&self.model_.lp_, &opt_rc.borrow(), &self.info_, b"After removing user scaling") {\n            return_status', 'highs_', 'killed', 'phase8'),
++    ('P8-M386 processedBounds: dual tolerance', 'lp_data/highs_interface.rs', '        let primal_feasibility_tolerance = o.primal_feasibility_tolerance;', '        let primal_feasibility_tolerance = o.dual_feasibility_tolerance;', 'highs_', 'killed', 'phase8'),
++    ('P8-M387 processedBounds: ten reports become nine', 'lp_data/highs_interface.rs', '                let report = *num_ok <= 10;', '                let report = *num_ok < 10;', 'highs_', 'killed', 'phase8'),
++    ('P8-M388 processedBounds: rounding when solving the relaxation', 'lp_data/highs_interface.rs', '        let perform_inward_integer_rounding = !o.solve_relaxation;', '        let perform_inward_integer_rounding = true;', 'highs_', 'killed', 'phase8'),
++    ('P8-M389 processedBounds: semi-variables assessed', 'lp_data/highs_interface.rs', '                if lp.integrality_[i_col] == HighsVarType::SemiContinuous || lp.integrality_[i_col] == HighsVarType::SemiInteger {\n                    continue;\n                }', '', 'highs_', 'killed', 'phase8'),
++    ('P8-M390 processedBounds: rounding flag needs both', 'lp_data/highs_interface.rs', '                    performed_inward_integer_rounding = integer_lower > lower || integer_upper < upper;', '                    performed_inward_integer_rounding = integer_lower > lower && integer_upper < upper;', 'highs_', 'killed', 'phase8'),
++    ('P8-M391 processedBounds: column bounds not rectified', 'lp_data/highs_interface.rs', '                lp.col_lower_[i_col] = lower;\n                lp.col_upper_[i_col] = upper;\n            }\n            // Note that any inward', '            }\n            // Note that any inward', 'highs_', 'killed', 'phase8'),
++    ('P8-M392 reportModelStats: binary needs upper 2', 'lp_data/highs_interface.rs', '                    if lp.col_lower_[i_col] == 0.0 && lp.col_upper_[i_col] == 1.0 {', '                    if lp.col_lower_[i_col] == 0.0 && lp.col_upper_[i_col] == 2.0 {', 'highs_', 'killed', 'phase8'),
++    ('P8-M393 HighsHessian::diagonal: H65 note dropped (port-only)', 'model/highs_hessian.rs', '                crate::cxx::ub::note("H65: HighsHessian::diagonal reads past the Hessian\'s values");\n', '', 'highs_', 'killed', 'phase8'),
++    # Stage 8c: the three stage 8b mutants that needed a solve, with the run gate
++    ('P8-M394 (P8-M166 with the run gate) setBasis: no newHighsBasis', 'lp_data/highs.rs', '        self.new_highs_basis();\n        HighsStatus::Ok\n    }\n\n    /// `setBasis()`.', '        HighsStatus::Ok\n    }\n\n    /// `setBasis()`.', 'highs_', 'killed', 'phase8'),
++    ('P8-M395 (P8-M168 with the run gate) newHighsBasis: wrong LP action', 'lp_data/highs.rs', '        self.ekk_instance_.update_status(LpAction::NewBasis);', '        self.ekk_instance_.update_status(LpAction::NewBounds);', 'highs_', 'killed', 'phase8'),
++    ('P8-M396 (P8-M175 with the run gate) invalidateSolverData: ekk kept', 'lp_data/highs.rs', '        self.invalidate_basis();\n        self.invalidate_ekk();\n        self.clear_iis();', '        self.invalidate_basis();\n        self.clear_iis();', 'highs_', 'killed', 'phase8'),
+     ("E4 getline also strips a trailing CR", "io/hmps_ff.rs",
+      "                strline.extend_from_slice(&self.data[self.pos..self.pos + p]);\n                self.pos += p + 1;\n                true",
+      "                strline.extend_from_slice(&self.data[self.pos..self.pos + p]);\n                if strline.last() == Some(&b'\\r') {\n                    strline.pop();\n                }\n                self.pos += p + 1;\n                true",
+--- a/crates/highs-oracle/tests/phase8.rs	2026-12-08 13:20:16.234643794 -0300
++++ b/crates/highs-oracle/tests/phase8.rs	2026-12-08 16:35:10.634091520 -0300
+@@ -21,6 +21,7 @@
+ #[path = "phase8_mods/highs_object.rs"]
+ mod highs_object;
+ #[path = "phase8_mods/highs_object_mutant_edges.rs"] mod highs_object_mutant_edges;
++#[path = "phase8_mods/highs_run_mutant_edges.rs"] mod highs_run_mutant_edges;
+ 
+ use harness::{n, scale};
+ use highs_oracle::dump::{first_diff, Dump};
+--- a/crates/highs-oracle/tests/phase8_mods/highs_object.rs	2026-12-08 13:20:16.234486857 -0300
++++ b/crates/highs-oracle/tests/phase8_mods/highs_object.rs	2026-12-08 16:35:10.626434884 -0300
+@@ -1461,7 +1461,7 @@
+     model_files: BTreeSet<String>,
+     /// Stage 8c: the program runs solves, so the options must stay in the
+     /// gate's domain (`highs_run::run_domain_notes`).
+-    run_domain: bool,
++    pub(super) run_domain: bool,
+ }
+ 
+ impl Drop for G8 {
+@@ -1479,7 +1479,7 @@
+         G8 { shadow: Interp::new(&gen_dir), gen_dir, p: Prog::default(), ops: Vec::new(), model_files: BTreeSet::new(), run_domain: false }
+     }
+ 
+-    fn h(&self) -> &Highs {
++    pub(super) fn h(&self) -> &Highs {
+         self.shadow.h.as_ref().unwrap()
+     }
+ 
+--- a/crates/highs-oracle/tests/phase8_mods/highs_run_mutant_edges.rs	1969-12-31 21:00:00.000000000 -0300
++++ b/crates/highs-oracle/tests/phase8_mods/highs_run_mutant_edges.rs	2026-12-08 16:58:00.893920858 -0300
+@@ -0,0 +1,394 @@
++//! Stage 8c mutation check: edge programs for `Highs::run` that the
++//! generator and the edges of `highs_run.rs` do not draw, or draw without
++//! asserting what happens to them (see `tools/mutants.py`, P8-M244 on).
++//! Runs are built on the port's shadow as the other edges are, and most are
++//! also checked for being kept or rejected: a run that ends in a stub (the
++//! presolve component, the MIP or QP solver) is rejected, so a mutant that
++//! sends a run to a stub, or away from one, changes which runs are compared.
++
++use super::highs_object::{check_prog_in, diag_hessian, enc_lp, enc_model, enc_solution, ensure_header, report_gen, G8, REJECTIONS};
++use highs_oracle::ffi5::Prog;
++use highs_oracle::Tally;
++use highs_rust::lp_data::hconst::{HighsVarType, ObjSense};
++use highs_rust::lp_data::highs_lp::HighsLp;
++use highs_rust::lp_data::hstruct::HighsSolution;
++use highs_rust::model::highs_model::HighsModel;
++use highs_rust::util::highs_int::HighsInt;
++
++const INF: f64 = f64::INFINITY;
++
++/// Rejections so far whose reason contains `note`.
++fn rejections(note: &str) -> u64 {
++    REJECTIONS.with(|c| c.borrow().iter().filter(|(k, _)| k.contains(note)).map(|(_, v)| *v).sum())
++}
++
++/// The operation must be rejected, for a reason containing `note`.
++fn rejected(g8: &mut G8, what: &str, note: &str, f: impl FnOnce(&mut Prog)) {
++    let before = rejections(note);
++    assert!(!g8.op(f), "{what}: the operation must be rejected (\"{note}\")");
++    if rejections(note) != before + 1 {
++        let all: Vec<String> = REJECTIONS.with(|c| c.borrow().keys().cloned().collect());
++        panic!("{what}: rejected for another reason than \"{note}\" (rejections so far: {all:?})");
++    }
++}
++
++/// The operation must be kept (it reaches no stub).
++fn kept(g8: &mut G8, what: &str, f: impl FnOnce(&mut Prog)) {
++    assert!(g8.op(f), "{what}: the operation must be kept");
++}
++
++fn set_bool(g8: &mut G8, name: &str, v: bool) {
++    kept(g8, name, |p| {
++        p.i(6).s(name.as_bytes()).i(v as i64);
++    });
++}
++
++fn set_int(g8: &mut G8, name: &str, v: i64) {
++    kept(g8, name, |p| {
++        p.i(7).s(name.as_bytes()).i(v);
++    });
++}
++
++fn set_double(g8: &mut G8, name: &str, v: f64) {
++    kept(g8, name, |p| {
++        p.i(8).s(name.as_bytes()).d(v);
++    });
++}
++
++fn set_string(g8: &mut G8, name: &str, v: &str) {
++    kept(g8, name, |p| {
++        p.i(9).s(name.as_bytes()).s(v.as_bytes());
++    });
++}
++
++fn pass_lp(g8: &mut G8, lp: &HighsLp) {
++    kept(g8, "passModel(lp)", |p| {
++        p.i(27);
++        enc_lp(p, lp);
++    });
++}
++
++fn pass_model(g8: &mut G8, m: &HighsModel) {
++    kept(g8, "passModel", |p| {
++        p.i(26);
++        enc_model(p, m);
++    });
++}
++
++fn run_kept(g8: &mut G8, what: &str) {
++    kept(g8, what, |p| {
++        p.i(72);
++    });
++}
++
++fn run_rejected(g8: &mut G8, what: &str, note: &str) {
++    rejected(g8, what, note, |p| {
++        p.i(72);
++    });
++}
++
++fn simple(g8: &mut G8, what: &str, code: i64) {
++    kept(g8, what, |p| {
++        p.i(code);
++    });
++}
++
++/// The options every run program starts with (`highs_run::prologue`).
++fn prologue(g8: &mut G8) {
++    set_bool(g8, "timeless_log", true);
++    set_int(g8, "threads", 1);
++    set_string(g8, "presolve", "off");
++    g8.run_domain = true;
++}
++
++fn lp_from(cost: &[f64], cl: &[f64], cu: &[f64], rows: &[(&[f64], f64, f64)]) -> HighsLp {
++    let nc = cost.len();
++    let mut lp = HighsLp::new();
++    lp.num_col_ = nc as HighsInt;
++    lp.num_row_ = rows.len() as HighsInt;
++    lp.col_cost_ = cost.to_vec();
++    lp.col_lower_ = cl.to_vec();
++    lp.col_upper_ = cu.to_vec();
++    let mut start = vec![0];
++    for c in 0..nc {
++        for (r, (a, _, _)) in rows.iter().enumerate() {
++            if a[c] != 0.0 {
++                lp.a_matrix_.index_.push(r as HighsInt);
++                lp.a_matrix_.value_.push(a[c]);
++            }
++        }
++        start.push(lp.a_matrix_.index_.len() as HighsInt);
++    }
++    lp.a_matrix_.start_ = start;
++    for (_, lo, up) in rows {
++        lp.row_lower_.push(*lo);
++        lp.row_upper_.push(*up);
++    }
++    lp.set_matrix_dimensions();
++    lp
++}
++
++/// A small feasible LP with a unique optimum (3 columns, 2 rows).
++fn edge_lp() -> HighsLp {
++    lp_from(
++        &[1.0, -2.0, 0.5],
++        &[0.0, -1.0, 0.0],
++        &[INF, 4.0, 1.0],
++        &[(&[1.0, 1.0, 0.0], -INF, 4.0), (&[2.0, -1.0, 1.0], 1.0, 1.0)],
++    )
++}
++
++/// A larger feasible LP needing several iterations, with a 0.5 entry.
++fn edge_lp_iter() -> HighsLp {
++    lp_from(
++        &[-1.0, -2.0, -3.0, -1.0, 2.0],
++        &[0.0, 0.0, 0.0, 0.0, -1.0],
++        &[4.0, 3.0, 2.0, INF, 1.0],
++        &[
++            (&[1.0, 1.0, 1.0, 1.0, 0.0], -INF, 6.0),
++            (&[1.0, -1.0, 2.0, 0.0, 0.5], -2.0, 5.0),
++            (&[0.0, 2.0, 1.0, 1.0, -1.0], 1.0, 7.0),
++            (&[3.0, 0.0, 0.0, 1.0, 1.0], 0.0, 9.0),
++        ],
++    )
++}
++
++fn programs() -> Vec<(&'static str, Prog, String)> {
++    let mut out = Vec::new();
++    let mut add = |name: &'static str, f: &dyn Fn(&mut G8)| {
++        let mut g8 = G8::new();
++        prologue(&mut g8);
++        f(&mut g8);
++        let (p, dir) = g8.finish();
++        out.push((name, p, dir));
++    };
++
++    // P8-M249, P8-M250: model_.assess fails (an error) or changes the model
++    // (a warning) with user scaling on: run returns an error and undoes the
++    // scaling first.
++    add("assess failing with user scaling", &|g8| {
++        pass_lp(g8, &edge_lp_iter());
++        set_int(g8, "user_objective_scale", 1);
++        set_int(g8, "user_bound_scale", 2);
++        set_double(g8, "large_matrix_value", 2.5);
++        run_kept(g8, "assess error");
++        set_double(g8, "large_matrix_value", 1e15);
++        set_double(g8, "small_matrix_value", 0.6);
++        run_kept(g8, "assess warning");
++        run_kept(g8, "after the warning");
++        set_double(g8, "small_matrix_value", 1e-9);
++        set_int(g8, "user_objective_scale", 0);
++        set_int(g8, "user_bound_scale", 0);
++        pass_lp(g8, &edge_lp_iter());
++        set_double(g8, "small_matrix_value", 0.6);
++        run_kept(g8, "assess warning without scaling");
++    });
++
++    // Runs that must reach no stub, and runs that must end in one.
++    // P8-M274 (non-convex QP), P8-M276 (MIP relaxation), P8-M286
++    // (unconstrained LP with presolve on), P8-M303, P8-M304 (presolve's
++    // time limit).
++    add("runs kept and rejected", &|g8| {
++        let neg = HighsModel { lp_: edge_lp(), hessian_: {
++            let mut h = diag_hessian(3);
++            h.value_ = vec![-2.0; 3];
++            h
++        } };
++        pass_model(g8, &neg);
++        run_kept(g8, "non-convex QP");
++        let qp = HighsModel { lp_: edge_lp(), hessian_: diag_hessian(3) };
++        pass_model(g8, &qp);
++        run_rejected(g8, "convex QP", "solveQpAsm");
++        let mut mip = edge_lp_iter();
++        mip.integrality_ = vec![HighsVarType::Integer, HighsVarType::Continuous, HighsVarType::Integer, HighsVarType::Continuous, HighsVarType::Continuous];
++        pass_lp(g8, &mip);
++        run_rejected(g8, "MIP", "HighsMipSolver");
++        set_bool(g8, "solve_relaxation", true);
++        run_kept(g8, "MIP relaxation");
++        set_bool(g8, "solve_relaxation", false);
++        // Presolve on
++        set_string(g8, "presolve", "on");
++        let unconstrained = lp_from(&[1.0, -1.0, 0.0], &[0.0, -2.0, -INF], &[3.0, 5.0, INF], &[]);
++        pass_lp(g8, &unconstrained);
++        run_kept(g8, "unconstrained LP with presolve");
++        let with_rows_no_nz = lp_from(&[1.0, -1.0], &[0.0, -2.0], &[3.0, 5.0], &[(&[0.0, 0.0], -1.0, 1.0)]);
++        pass_lp(g8, &with_rows_no_nz);
++        run_kept(g8, "rows without entries with presolve");
++        pass_lp(g8, &edge_lp());
++        run_rejected(g8, "LP with presolve", "PresolveComponent");
++        set_double(g8, "time_limit", 1e-300);
++        simple(g8, "clearSolver", 3);
++        run_kept(g8, "presolve times out");
++        kept(g8, "presolve() times out", |p| {
++            p.i(73);
++        });
++        set_double(g8, "time_limit", 0.0);
++        simple(g8, "clearSolver", 3);
++        run_rejected(g8, "no time limit", "PresolveComponent");
++        rejected(g8, "presolve() without a time limit", "PresolveComponent", |p| {
++            p.i(73);
++        });
++        set_double(g8, "time_limit", INF);
++        set_string(g8, "presolve", "off");
++    });
++    // P8-M333, P8-M334, P8-M336: callback types stopped, and setCallback
++    // clearing the active types, each followed by a run that would call
++    // the stopped or cleared type.
++    add("callbacks stopped and cleared before a run", &|g8| {
++        let cb = |g8: &mut G8, kind: i64| {
++            kept(g8, "setCallback", |p| {
++                p.i(74).i(kind).i(-1).i(0);
++            });
++        };
++        let start_stop = |g8: &mut G8, code: i64, t: i64| {
++            kept(g8, "start/stopCallback", |p| {
++                p.i(code).i(t);
++            });
++        };
++        pass_lp(g8, &edge_lp_iter());
++        cb(g8, 1);
++        start_stop(g8, 75, 1);
++        start_stop(g8, 76, 0);
++        start_stop(g8, 77, 1);
++        start_stop(g8, 78, 0);
++        simple(g8, "clearSolver", 3);
++        run_kept(g8, "after both are stopped");
++        start_stop(g8, 75, 1);
++        start_stop(g8, 75, 0);
++        cb(g8, 1);
++        simple(g8, "clearSolver", 3);
++        run_kept(g8, "after setCallback cleared them");
++        start_stop(g8, 76, 1);
++        simple(g8, "clearSolver", 3);
++        run_kept(g8, "interrupt callback only");
++    });
++    // P8-M341: postsolve after presolve() has timed out goes on to its
++    // checks (here the size of the primal solution fails).
++    add("postsolve after a presolve timeout", &|g8| {
++        pass_lp(g8, &edge_lp());
++        set_double(g8, "time_limit", 1e-300);
++        kept(g8, "presolve() times out", |p| {
++            p.i(73);
++        });
++        set_double(g8, "time_limit", INF);
++        let s = HighsSolution { col_value: vec![1.0], ..HighsSolution::default() };
++        kept(g8, "postsolve", |p| {
++            p.i(80).i(0);
++            enc_solution(p, &s);
++        });
++    });
++    // P8-M360, P8-M361: hot starts from a solution (basisForSolution): the
++    // primal tolerance differs from the dual one and decides whether a value
++    // is at a bound; a column whose bounds are closer than the tolerance is
++    // at its lower bound first.
++    add("basis from a solution: tolerance and bound order", &|g8| {
++        let narrow = lp_from(
++            &[1.0, -1.0, 0.5],
++            &[0.0, 0.0, -1.0],
++            &[1e-8, 4.0, 3.0],
++            &[(&[1.0, 1.0, 1.0], -INF, 4.0), (&[2.0, -1.0, 1.0], -2.0, 1.0)],
++        );
++        for lp in [narrow, edge_lp_iter()] {
++            pass_lp(g8, &lp);
++            run_kept(g8, "solve");
++            let mut s = g8.h().get_solution().clone();
++            for v in s.col_value.iter_mut() {
++                *v += 1e-5;
++            }
++            for tol in [1e-7, 1e-3] {
++                set_double(g8, "primal_feasibility_tolerance", tol);
++                simple(g8, "clearSolver", 3);
++                kept(g8, "setSolution", |p| {
++                    p.i(47);
++                    enc_solution(p, &s);
++                });
++                set_int(g8, "simplex_iteration_limit", 0);
++                run_kept(g8, "hot start without iterations");
++                set_int(g8, "simplex_iteration_limit", HighsInt::MAX as i64);
++                simple(g8, "clearSolver", 3);
++                kept(g8, "setSolution", |p| {
++                    p.i(47);
++                    enc_solution(p, &s);
++                });
++                run_kept(g8, "hot start");
++            }
++            set_double(g8, "primal_feasibility_tolerance", 1e-7);
++        }
++    });
++
++    // P8-M366: an infinite cost on an integer column with a fractional
++    // lower bound fixes it at the rounded bound.
++    add("infinite cost on an integer column at its lower bound", &|g8| {
++        set_bool(g8, "solve_relaxation", true);
++        let mut mip = edge_lp();
++        mip.col_cost_[2] = INF;
++        mip.col_lower_[2] = 0.25;
++        mip.col_upper_[2] = 3.0;
++        mip.integrality_ = vec![HighsVarType::Continuous, HighsVarType::Continuous, HighsVarType::Integer];
++        pass_lp(g8, &mip);
++        run_kept(g8, "minimise");
++        mip.sense_ = ObjSense::Maximize;
++        mip.col_cost_[2] = -INF;
++        pass_lp(g8, &mip);
++        run_kept(g8, "maximise");
++    });
++    // P8-M386, P8-M387, P8-M389: inconsistent bounds between the dual and
++    // the (larger) primal feasibility tolerance; more than ten small ones;
++    // a relaxed semi-continuous column whose bounds become inconsistent (not
++    // assessed there).
++    add("inconsistent bounds: tolerance, count, semi-variables", &|g8| {
++        let mut lp = edge_lp();
++        lp.col_lower_[2] = 1.0;
++        lp.col_upper_[2] = 1.0 - 1e-5;
++        pass_lp(g8, &lp);
++        run_kept(g8, "default tolerance: infeasible");
++        set_double(g8, "primal_feasibility_tolerance", 1e-3);
++        run_kept(g8, "larger tolerance: rectified");
++        set_double(g8, "primal_feasibility_tolerance", 1e-7);
++        let n = 12;
++        let cost = vec![1.0; n];
++        let lower: Vec<f64> = (0..n).map(|k| 1.0 + k as f64).collect();
++        let upper: Vec<f64> = lower.iter().map(|l| l - 1e-9).collect();
++        let row = vec![1.0; n];
++        let many = lp_from(&cost, &lower, &upper, &[(&row[..], -INF, 1000.0)]);
++        pass_lp(g8, &many);
++        run_kept(g8, "twelve small inconsistencies");
++        let bad: Vec<f64> = lower.iter().map(|l| l - 1.0).collect();
++        let many_bad = lp_from(&cost, &lower, &bad, &[(&row[..], -INF, 1000.0)]);
++        pass_lp(g8, &many_bad);
++        run_kept(g8, "twelve large inconsistencies");
++        let mut semi = edge_lp();
++        semi.col_lower_[2] = 3.0;
++        semi.col_upper_[2] = -1.0;
++        semi.integrality_ = vec![HighsVarType::Continuous, HighsVarType::Continuous, HighsVarType::SemiContinuous];
++        set_bool(g8, "solve_relaxation", true);
++        pass_lp(g8, &semi);
++        run_kept(g8, "relaxed semi-variable with inconsistent bounds");
++        set_bool(g8, "solve_relaxation", false);
++    });
++    // P8-M393: H65. User scaling makes every Hessian value small, the
++    // run's assessment removes them and fails; the next run reads past the
++    // Hessian's values in okHessianDiagonal: rejected for the H65 note.
++    add("H65: Hessian value removed by a failed scaled run", &|g8| {
++        let mut h = diag_hessian(3);
++        h.value_ = vec![1e-3; 3];
++        let qp = HighsModel { lp_: edge_lp(), hessian_: h };
++        pass_model(g8, &qp);
++        set_int(g8, "user_bound_scale", 20);
++        run_kept(g8, "scaled run: the assessment removes a value");
++        set_int(g8, "user_bound_scale", 0);
++        run_rejected(g8, "next run", "H65");
++    });
++    out
++}
++
++#[test]
++fn highs_run_mutant_edges_match() {
++    ensure_header();
++    let mut t = Tally::default();
++    for (case, (name, p, dir)) in programs().into_iter().enumerate() {
++        check_prog_in(name, case as u64, &p, dir);
++        t.cases += 1;
++    }
++    report_gen(&t, "Highs run mutant edges");
++}

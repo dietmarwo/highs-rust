@@ -17,7 +17,7 @@ Dietmar asked to continue with the LP driver and to use Opus for the implementat
 - **Open, in this order:**
   1. Stage 8e (basis and analysis API, IIS, multi-objective): an Opus agent is porting it in the working tree. Then: review, 10× and 50× in both widths, log, mutation check.
   2. The mutation check of 8c (an Opus agent in `/home/claude/mut8c`; result as `out/8c-mutants.patch`), then those of 8d, 8f and 8e.
-  3. Two fixes from the 50× runs of 8c and 8d (see "Stage 8d" below: a true move of the LP, and no generated run on a model with NaN data) are in the working tree and are being verified in `/home/claude/verify8d`.
+  3. Done: the two fixes from the 50× runs of 8c and 8d (a true move of the LP; no generated run on a model with NaN data) are verified and on `highs-port`.
   4. Phase 8 sign-off: the whole gate at 1× and Phase 8 at 10× and 50× in both widths; the closing rerun of the Phase 8 mutants.
   5. The pull request from `highs-port` to `main`, and its merge.
 - **If an agent stops at a usage limit:** its work is in the files it wrote. After the limit resets, send it a message to continue; it resumes from its saved transcript.
@@ -272,7 +272,9 @@ About 200,000 time fields are masked in the random programs at 10×, and 3,600 "
 
 **Not reached:** everything after the presolve component, ICrash and the MIP, QP and interior point calls; the re-entry check of `optimizeModel` (it needs a callback that calls `run`); a few error returns that need a failing `assessLp` or `userUnscale` at that point.
 
-**Open for 8c:** the mutation check, and the programs at 50×.
+**The programs at 50×** pass in both widths after two fixes that are described under stage 8d.
+
+**Open for 8c:** the mutation check.
 
 ## Stage 8d: model changes
 
@@ -325,7 +327,14 @@ The 1,203 rejected runs of the random programs: 985 on a stub (the MIP solver 75
 
 **Not reached:** error returns that an earlier check in the caller always takes first, and the branch behind the constant `kExtendInvertWhenAddingRows`.
 
-**Open for 8d:** the mutation check, and the programs at 50×.
+**The 50× runs, and two more fixes.** The main session ran the run programs (8c) and the change programs (8d) at 50× in both widths. Two runs did not pass at first:
+
+- **The change programs, case 6,150: a stale name again (H34).** The reference printed "Row 0 (Row r4) has inconsistent bounds" and the port printed no name. The port tells an emptied names vector that still has storage from one that never had any by the vector's capacity, and that capacity had been lost: `HighsLp::move_out` (the 7f fix for `moveLp`) cloned the LP and emptied the original, where C++ moves the buffers. It is now a true move (`std::mem::take`, the scalars copied back, every container emptied), so a buffer survives the move into the `HEkk` and back, as in the original. It also saves a copy of the LP per solve.
+- **The run programs in int32 did not end.** The port's shadow run was in the dual simplex at 470 million iterations on a 10×6 LP with a NaN cost. The reference does the same: with a NaN cost, `run` with a dual strategy does not return and ignores the time limit (checked on afiro and adlittle through the public API, `docs/upstream/h48-nan-cost-repro.cpp`; the primal simplex ends "Optimal"). `changeColCost` and `passModel` accept a NaN cost. The run generator now makes no run on a model with a NaN cost or matrix value, as the 8d generator already did.
+
+With both fixes, Phases 7 and 8 pass at 1× and the four program runs pass at 50× (15,000 programs each), in both widths.
+
+**Open for 8d:** the mutation check.
 
 ## Stage 8f: the highs command-line program
 
