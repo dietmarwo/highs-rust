@@ -1,0 +1,41 @@
+1	simplex_iteration_count	Iteration count for simplex solver	0	0	24
+1	ipm_iteration_count	Iteration count for IPM solver	0	0	32
+1	crossover_iteration_count	Iteration count for crossover	0	0	40
+1	pdlp_iteration_count	Iteration count for PDLP solver	0	0	48
+1	qp_iteration_count	Iteration count for QP solver	0	0	56
+1	primal_solution_status	Model primal solution status: 0 => No solution; 1 => Infeasible point; 2 => Feasible point	0	0	64
+1	dual_solution_status	Model dual solution status: 0 => No solution; 1 => Infeasible point; 2 => Feasible point	0	0	72
+1	basis_validity	Model basis validity: 0 => Invalid; 1 => Valid	0	0	80
+1	centring_status	IPM centring status: 0 => None; 1 => Failed; 2 => Success	0	0	88
+2	objective_function_value	Objective function value	0	0000000000000000	96
+-1	mip_node_count	MIP solver node count	0	0	16
+2	mip_dual_bound	MIP solver dual bound	0	0000000000000000	104
+2	mip_gap	MIP solver gap (%)	0	0000000000000000	112
+2	max_integrality_violation	Max integrality violation	0	0000000000000000	120
+1	num_primal_infeasibilities	Number of primal infeasibilities	0	-1	128
+2	max_primal_infeasibility	Maximum primal infeasibility	0	0000000000000000	136
+2	sum_primal_infeasibilities	Sum of primal infeasibilities	0	0000000000000000	144
+1	num_semi_infeasibilities	Number of semi infeasibilities	0	-1	176
+2	max_semi_infeasibility	Maximum semi infeasibility	0	0000000000000000	184
+2	sum_semi_infeasibilities	Sum of semi infeasibilities	0	0000000000000000	192
+1	num_dual_infeasibilities	Number of dual infeasibilities	0	-1	152
+2	max_dual_infeasibility	Maximum dual infeasibility	0	0000000000000000	160
+2	sum_dual_infeasibilities	Sum of dual infeasibilities	0	0000000000000000	168
+1	num_relative_primal_infeasibilities	Number of relative primal infeasibilities	0	-1	200
+2	max_relative_primal_infeasibility	Maximum relative primal infeasibility	0	0000000000000000	208
+1	num_relative_dual_infeasibilities	Number of relative dual infeasibilities	0	-1	216
+2	max_relative_dual_infeasibility	Maximum relative dual infeasibility	0	0000000000000000	224
+1	num_primal_residual_errors	Number of primal residual errors	0	-1	232
+2	max_primal_residual_error	Maximum primal residual error	0	0000000000000000	240
+1	num_dual_residual_errors	Number of dual residual errors	0	-1	248
+2	max_dual_residual_error	Maximum dual residual error	0	0000000000000000	256
+1	num_relative_primal_residual_errors	Number of relative primal residual errors	0	-1	264
+2	max_relative_primal_residual_error	Maximum relative primal residual error	0	0000000000000000	272
+1	num_relative_dual_residual_errors	Number of relative dual residual errors	0	-1	280
+2	max_relative_dual_residual_error	Maximum relative dual residual error	0	0000000000000000	288
+1	num_complementarity_violations	Number of complementarity violations	0	-1	296
+2	max_complementarity_violation	Max complementarity violation	0	0000000000000000	304
+2	primal_dual_objective_error	Primal-dual objective error	0	0000000000000000	312
+2	primal_dual_integral	Primal-dual integral	0	0000000000000000	320
+2	active_cost_norm	Active cost norm	0	0000000000000000	328
+2	active_bound_norm	Active bound norm	0	0000000000000000	336

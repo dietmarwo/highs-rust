@@ -1,0 +1,6 @@
+/target/
+/reference/
+/upstream/
+__pycache__/
+*.orig
+/Highs.log

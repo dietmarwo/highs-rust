@@ -1,0 +1,53 @@
+# highs-rust
+
+An exact, layer-by-layer Rust port of the [HiGHS](https://github.com/ERGO-Code/HiGHS) optimization suite, pinned to HiGHS v1.16.1. Each layer is accepted only when differential tests against the compiled C++ original show identical behaviour.
+
+- [PLAN.md](PLAN.md): goal, rules, verification method, the 15 phases, the hazard register and the LP-IP-craft API rules (§10)
+- [LOG-phases-2-4.md](LOG-phases-2-4.md): work log for Phases 2–4
+- [LOG-phase5.md](LOG-phase5.md): work log for Phase 5
+- [LOG-phase6.md](LOG-phase6.md): work log for Phase 6
+- [LOG-phase7.md](LOG-phase7.md): work log for Phase 7
+- [LOG-phase8.md](LOG-phase8.md): work log for Phase 8 (in progress)
+- [LOG.md](LOG.md): what was done, with results
+
+**Status:** Phases 1–7 of 15 are done; Phase 8 (the LP driver) is in progress.
+
+- **Phases 1–4:** the scalar kernels, every container and sort, options and logging, and all of HiGHS's file I/O. That covers both MPS readers, the LP reader, both writers, the reader dispatch, matrix pictures and compressed input (cargo feature `zlib`).
+- **Phase 5:** the data model and the LP and model utilities.
+  - The data model: sparse matrices, `HVector`, the LP and Hessian methods, `HighsInfo`.
+  - Assessment, scaling and changes of an LP.
+  - Solution and basis files, with a libstdc++-exact `istream`.
+  - KKT measures and checks.
+  - The solution, Glpsol and ranging writers.
+- **Phase 6:** the basis factorisation.
+  - `HFactor`: build with the Markowitz kernel, sparse and hyper-sparse FTRAN and BTRAN, the FT, PF, MPF and APF updates, refactorisation, and adding or removing rows and columns.
+  - `HSimplexNla`: scaling, the product-form update and the frozen invert.
+- **Phase 7:** the simplex solver.
+  - The foundations: constants and structs, the analysis and iteration log, the HSimplex utilities.
+  - The `HEkk` core: basis and factor set-up, costs and bounds, solves and prices, updates, edge weights, infeasibilities, bad-basis bookkeeping, dualize, the simplex callback, and its debug checks and reports.
+  - The dual simplex: serial, SIP and PAMI, with Dantzig, Devex and steepest edge pricing.
+  - The primal simplex, with Dantzig, Devex and steepest edge pricing.
+  - `solveLpSimplex` on a solver object: scaling, dualize, the unscaled-solution strategies, alien bases and ranging.
+  - Every solve is compared with the reference at each iteration.
+- **Phase 8 (in progress):** `solveLp` with the solver selection (its fitted models included), unconstrained LPs and a serial `highs::parallel` are ported and gated; the `Highs` class follows. Calls into presolve, the interior point solvers, PDLP, MIP and QP are stubs until their phases.
+
+All of it is gated against the reference library; see the work logs above. Upstream bug reports found on the way are drafted in `docs/upstream/`.
+
+## Running the gate
+
+Requirements: x86-64 Linux, GCC, CMake and Rust 1.80 or later.
+
+```sh
+git clone https://github.com/ERGO-Code/HiGHS upstream/HiGHS
+git -C upstream/HiGHS checkout v1.16.1
+tools/build_reference.sh int32   # the reference library the oracle links (Phase 3 on)
+tools/build_reference.sh int64
+tools/gate.sh            # both integer widths plus the mutation check
+tools/gate.sh 10         # the sign-off scale of Phases 1–6
+```
+
+The `zlib` feature (Phase 4) also needs `tools/build_reference.sh int32-zlib` and `int64-zlib`.
+
+## Licence
+
+MIT, keeping the HiGHS copyright notice (see LICENSE).

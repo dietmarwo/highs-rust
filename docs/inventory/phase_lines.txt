@@ -1,0 +1,18 @@
+phase 1:    6 files     861 lines
+phase 1.5:    1 files    1289 lines
+phase 2:   26 files    7637 lines
+phase 3:   30 files   11791 lines
+phase 4:   18 files    6438 lines
+phase 5:   13 files   10141 lines
+phase 6:   14 files    5736 lines
+phase 7:   26 files   20186 lines
+phase 8:   35 files   21025 lines
+phase 9:    2 files    2182 lines
+phase 9.1:   37 files   17988 lines
+phase 10:  121 files   23036 lines
+phase 11:   58 files   31993 lines
+phase 12:   33 files    5112 lines
+phase 13:   37 files   13208 lines
+phase 14:  151 files   27341 lines
+phase 15:    3 files   16198 lines
+unmatched: [] 0

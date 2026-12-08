@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["crates/highs-rust", "crates/highs-oracle", "crates/highs-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.80"
+
+[profile.test]
+# Differential tests run millions of cases; keep overflow checks on (they catch
+# a port that forgot wrapping arithmetic where C++ unsigned arithmetic wraps).
+opt-level = 2
+debug-assertions = true
+overflow-checks = true

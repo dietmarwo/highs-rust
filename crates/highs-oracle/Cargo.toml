@@ -1,0 +1,19 @@
+[package]
+name = "highs-oracle"
+description = "C++ HiGHS reference shims (the oracle) and differential equivalence tests for the Rust port"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+links = "highs_oracle_shim"
+
+[features]
+highsint64 = ["highs-rust/highsint64"]
+zlib = ["highs-rust/zlib"]
+
+[dependencies]
+highs-rust = { path = "../highs-rust" }
+
+[build-dependencies]
+cc = "1.2"
