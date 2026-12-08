@@ -1,0 +1,4 @@
+simplex_dualize_strategy = 1
+simplex_unscaled_solution_strategy = 2
+presolve = off
+solver = simplex

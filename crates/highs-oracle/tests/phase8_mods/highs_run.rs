@@ -297,6 +297,17 @@ fn set_string(g8: &mut G8, name: &str, v: &str) -> bool {
 }
 
 fn run(g8: &mut G8) -> bool {
+    // A NaN cost or matrix value is outside the gate's domain for a solve:
+    // the dual simplex then iterates without end, in the original too (H48;
+    // it does not stop at a time limit either), and the shadow run would
+    // never return.
+    if let Some(h) = g8.shadow.h.as_ref() {
+        let lp = h.get_lp();
+        if lp.col_cost_.iter().any(|v| v.is_nan()) || lp.a_matrix_.value_.iter().any(|v| v.is_nan()) {
+            REJECTIONS.with(|c| *c.borrow_mut().entry("run (72): gate: a NaN cost or matrix value (H48)".to_string()).or_insert(0) += 1);
+            return false;
+        }
+    }
     g8.op(|p| {
         p.i(72);
     })
