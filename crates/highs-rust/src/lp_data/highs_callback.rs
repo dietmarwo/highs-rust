@@ -67,6 +67,12 @@ pub struct HighsCallback {
     pub active: Vec<bool>,
     pub data_out: HighsCallbackOutput,
     pub data_in: HighsCallbackInput,
+    /// Port only (H47, stage 8e): `clearHighsCallbackOutput` leaves
+    /// `mip_total_lp_iterations`, `cutpool_num_col` and `cutpool_num_cut`
+    /// as they are, and nothing else sets them for an LP. In a `Highs`
+    /// object that the original builds on the stack (`HighsIis::compute`)
+    /// they are indeterminate, and the user callback receives them.
+    pub data_out_indeterminate: bool,
 }
 
 impl Default for HighsCallback {
@@ -77,6 +83,7 @@ impl Default for HighsCallback {
             active: Vec::new(),
             data_out: HighsCallbackOutput::default(),
             data_in: HighsCallbackInput::default(),
+            data_out_indeterminate: false,
         };
         c.clear();
         c
@@ -156,6 +163,9 @@ impl HighsCallback {
     pub fn callback_action(&mut self, callback_type: i32, message: &[u8]) -> bool {
         if !self.callback_active(callback_type) {
             return false;
+        }
+        if self.data_out_indeterminate {
+            crate::cxx::ub::note("H47: the user callback receives indeterminate output members (a Highs object on the stack in HighsIis::compute)");
         }
         let f = self.user_callback.clone().expect("user_callback");
         f(callback_type, message, &self.data_out, &mut self.data_in);

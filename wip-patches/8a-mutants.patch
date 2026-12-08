@@ -1,0 +1,215 @@
+--- a/tools/mutants.py	2026-12-08 09:47:47.670319779 -0300
++++ b/tools/mutants.py	2026-12-08 10:30:54.362058272 -0300
+@@ -1008,6 +1008,105 @@
+     # indeterminate (H47).
+     ('P7-M425 H47 note dropped (dualInfeasCount in the solve frame)', 'simplex/hekk_dual.rs', 'if !perturb_costs && (self.nested || self.ekk.solve_frame_indeterminate_) {', 'if !perturb_costs && self.nested {', 'lp_simplex', 'equivalent', 'phase7'),
+     ('P7-M426 H54 note dropped (ranging reads dxi[-1])', 'lp_data/highs_ranging.rs', '                        ub::note("H54: getRangingData reads dxi_inc[-1] or dxi_dec[-1]");\n', '', 'lp_simplex', 'killed', 'phase7'),
++    ('P8-M1 selection for any solver but simplex', 'lp_data/highs_solve.rs', 'if options.solver == K_HIGHS_CHOOSE_STRING && use_solver_selection(options.solver_select_strategy) && !options.run_centring {', 'if options.solver != K_SIMPLEX_STRING && use_solver_selection(options.solver_select_strategy) && !options.run_centring {', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M2 selection ignores a useful basis', 'lp_data/highs_solve.rs', 'let use_simplex = solver_object.basis_.useful\n            || (options', 'let use_simplex = false\n            || (options', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M3 selection: required basis or crossover off', 'lp_data/highs_solve.rs', '(options.solver_select_require_basis && options.run_crossover == K_HIGHS_OFF_STRING)', '(options.solver_select_require_basis || options.run_crossover == K_HIGHS_OFF_STRING)', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M4 selection: rows without nonzeros not sent to simplex', 'lp_data/highs_solve.rs', '            || lp.num_row_ == 0\n            || lp.num_nz() == 0;', '            || lp.num_row_ == 0;', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M5 selection: HiPO kept when unavailable', 'lp_data/highs_solve.rs', 'if selected_solver == HighsSolverSelect::Hipo && !HighsExternalApi::is_available_hipo() {', 'if selected_solver == HighsSolverSelect::Hipo && HighsExternalApi::is_available_hipo() {', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M6 selection: IPX not counted as IPM', 'lp_data/highs_solve.rs', 'let selected_ipm = selected_solver != HighsSolverSelect::DualSimplex;', 'let selected_ipm = selected_solver == HighsSolverSelect::Hipo;', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M7 selection: hipo_stop_if_no_memory not restored', 'lp_data/highs_solve.rs', '        options.hipo_stop_if_no_memory = restore_hipo_stop_if_no_memory;\n', '', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M8 selection: hipo_stop_if_no_memory saved after it is set', 'lp_data/highs_solve.rs', "    let restore_hipo_stop_if_no_memory = options_rc.borrow().hipo_stop_if_no_memory;\n    // With IPX to fall back on, HiPO shouldn't try what won't fit in memory\n    options_rc.borrow_mut().hipo_stop_if_no_memory = true;\n", "    // With IPX to fall back on, HiPO shouldn't try what won't fit in memory\n    options_rc.borrow_mut().hipo_stop_if_no_memory = true;\n    let restore_hipo_stop_if_no_memory = options_rc.borrow().hipo_stop_if_no_memory;\n", 'solve_lp', 'killed', 'phase7'),
++    ('P8-M9 selection: solver not restored to choose', 'lp_data/highs_solve.rs', '        options.solver = K_HIGHS_CHOOSE_STRING.to_string();\n', '', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M10 selection: simplex counted as run without iterations', 'lp_data/highs_solve.rs', 'let simplex_ran = solver_object.highs_info_.simplex_iteration_count > simplex_iteration_count;', 'let simplex_ran = solver_object.highs_info_.simplex_iteration_count >= simplex_iteration_count;', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M11 selection: no simplex after an IPM error', 'lp_data/highs_solve.rs', '(status == HighsStatus::Error || solved_without_basis || used_ipm_budget)', '(solved_without_basis || used_ipm_budget)', 'solve_lp', 'killed', 'phase7'),
++    # P8-M12 is Unreached: the outcome is read only after an IPM solve that returns without error and
++    # with model status Unknown. In Phase 8 the selection's IPX/HiPO calls are stubs (not_ported, rejected);
++    # the only accepted IPM path (assessLp error at highs_debug_level > 0) returns Error with status NotSet,
++    # and the Error alone sends it to simplex. Needs IPX (Phase 10) ending with Unknown.
++    ('P8-M12 selection: Unknown not undecided', 'lp_data/highs_solve.rs', '            || model_status == HighsModelStatus::Unknown;', ';', 'solve_lp', 'equivalent', 'phase7'),
++    ('P8-M13 solveLp: assessLp error not returned', 'lp_data/highs_solve.rs', '        if return_status == HighsStatus::Error {\n            return return_status;\n        }\n    }\n    let (use_only_ipm', '    }\n    let (use_only_ipm', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M14 solveLp: centring not sent to IPM', 'lp_data/highs_solve.rs', 'let use_only_ipm = use_ipm(&options.solver) || options.run_centring;', 'let use_only_ipm = use_ipm(&options.solver);', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M15 solveLp: unconstrained only with no rows and no nonzeros', 'lp_data/highs_solve.rs', 'if solver_object.lp_.num_row_ == 0 || solver_object.lp_.num_nz() == 0 {', 'if solver_object.lp_.num_row_ == 0 && solver_object.lp_.num_nz() == 0 {', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M16 solveLp: PDLP solved by simplex', 'lp_data/highs_solve.rs', '} else if use_only_ipm || use_pdlp(&solver) {', '} else if use_only_ipm {', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M17 unconstrained: row upper bound tested against +tol', 'lp_data/highs_solve.rs', '} else if upper < -primal_feasibility_tolerance {', '} else if upper < primal_feasibility_tolerance {', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M18 unconstrained: dual without the sense', 'lp_data/highs_solve.rs', 'let dual = sense * cost;', 'let dual = cost;', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M19 unconstrained: equal bounds taken as inconsistent', 'lp_data/highs_solve.rs', '        if lower > upper {', '        if lower >= upper {', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M20 unconstrained: dual infeasibility at upper of the wrong sign', 'lp_data/highs_solve.rs', 'dual_infeasibility = cxx::max(dual, 0.0);', 'dual_infeasibility = cxx::max(-dual, 0.0);', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M21 unconstrained: positive dual strictly above the tolerance', 'lp_data/highs_solve.rs', '} else if dual >= dual_feasibility_tolerance {', '} else if dual > dual_feasibility_tolerance {', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M22 unconstrained: small dual tests the upper bound', 'lp_data/highs_solve.rs', '            if highs_is_infinity(-lower) {\n                value = upper;', '            if highs_is_infinity(upper) {\n                value = upper;', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M23 unconstrained: objective without offset', 'lp_data/highs_solve.rs', 'let mut objective = lp.offset_;', 'let mut objective = 0.0;', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M24 unconstrained: dual infeasibility counted at the tolerance', 'lp_data/highs_solve.rs', '        if dual_infeasibility > dual_feasibility_tolerance {', '        if dual_infeasibility >= dual_feasibility_tolerance {', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M25 unconstrained: max dual infeasibility operands swapped', 'lp_data/highs_solve.rs', 'highs_info.max_dual_infeasibility = cxx::max(dual_infeasibility, highs_info.max_dual_infeasibility);', 'highs_info.max_dual_infeasibility = cxx::max(highs_info.max_dual_infeasibility, dual_infeasibility);', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M26 assess: user scale flag with and', 'lp_data/highs_solve.rs', 'let user_cost_or_bound_scale = user_scale_data.user_objective_scale != 0 || user_scale_data.user_bound_scale != 0;', 'let user_cost_or_bound_scale = user_scale_data.user_objective_scale != 0 && user_scale_data.user_bound_scale != 0;', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M27 assess: large integer bound threshold of continuous', 'lp_data/highs_solve.rs', 'if max_noncontinuous_col_bound > large_integer_bound {', 'if max_noncontinuous_col_bound > large_bound {', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M28 assess: max Hessian value multiplied by the bound scale', 'lp_data/highs_solve.rs', 'max_hessian_value /= suggested_user_bound_scale_value;', 'max_hessian_value *= suggested_user_bound_scale_value;', 'solve_lp', 'killed', 'phase7'),
++    # P8-M29 is equivalent: min_hessian_value is not read after this division (the objective scaling
++    # uses min_continuous_hessian_value, and suggestScaling ignores its minimum).
++    ('P8-M29 assess: min Hessian value multiplied by the bound scale', 'lp_data/highs_solve.rs', 'min_hessian_value /= suggested_user_bound_scale_value;', 'min_hessian_value *= suggested_user_bound_scale_value;', 'solve_lp', 'equivalent', 'phase7'),
++    ('P8-M30 assess: suggested scaling ratio inverted', 'lp_data/highs_solve.rs', 'ratio = large_value / max_value;', 'ratio = max_value / large_value;', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M31 assess: base-2 log rounded inwards', 'lp_data/highs_solve.rs', '        if value < 1.0 {\n            libm::log2(value).floor()\n        } else {\n            libm::log2(value).ceil()', '        if value < 1.0 {\n            libm::log2(value).ceil()\n        } else {\n            libm::log2(value).floor()', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M32 assess: suggested bound scale subtracts the change', 'lp_data/highs_solve.rs', 'user_scale_data.suggested_user_bound_scale = user_scale_data.user_bound_scale + dl_user_bound_scale;', 'user_scale_data.suggested_user_bound_scale = user_scale_data.user_bound_scale - dl_user_bound_scale;', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M33 assess: effective cost range logged only if both ends differ', 'lp_data/highs_solve.rs', 'if min_effective_col_cost != min_col_cost || max_effective_col_cost != max_col_cost {', 'if min_effective_col_cost != min_col_cost && max_effective_col_cost != max_col_cost {', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M34 checkOptimality: negative dual count not optimal', 'lp_data/highs_solve.rs', 'info.num_dual_infeasibilities <= 0', 'info.num_dual_infeasibilities == 0', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M35 useHipo: ipx chooses HiPO', 'lp_data/highs_solve.rs', '    if specific_solver_option_value == K_IPX_STRING {\n        use_hipo = false;', '    if specific_solver_option_value == K_IPX_STRING {\n        use_hipo = true;', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M36 solveQp: only a larger Hessian is an error', 'lp_data/highs_solve.rs', 'if dim != num_col {', 'if dim > num_col {', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M37 useSolverSelection: strategy 0 selects', 'util/highs_solver_select.rs', 'strategy > SolverSelectStrategy::SimplexOnly as HighsInt', 'strategy >= SolverSelectStrategy::SimplexOnly as HighsInt', 'solve_lp', 'killed', 'phase7'),
++    ('P8-M38 features: an infinite lower bound counted as one', 'util/highs_solver_select.rs', 'let has_lower = lp.col_lower_[i_col] > -K_HIGHS_INF;', 'let has_lower = lp.col_lower_[i_col] >= -K_HIGHS_INF;', 'solver_select', 'killed', 'phase8'),
++    ('P8-M39 features: fixed and boxed columns swapped', 'util/highs_solver_select.rs', '                num_fixed_cols += 1;\n            } else {\n                num_boxed_cols += 1;', '                num_boxed_cols += 1;\n            } else {\n                num_fixed_cols += 1;', 'solver_select', 'killed', 'phase8'),
++    ('P8-M40 features: zero costs in the cost range', 'util/highs_solver_select.rs', '        if abs_cost > 0.0 {', '        if abs_cost >= 0.0 {', 'solver_select', 'killed', 'phase8'),
++    ('P8-M41 features: min cost left infinite', 'util/highs_solver_select.rs', '    if min_abs_obj == K_HIGHS_INF {\n        min_abs_obj = 0.0;\n    }\n', '', 'solver_select', 'killed', 'phase8'),
++    ('P8-M42 features: ranged rows counted as equalities', 'util/highs_solver_select.rs', '            if lower == upper {\n                num_equalities += 1;', '            if lower <= upper {\n                num_equalities += 1;', 'solver_select', 'killed', 'phase8'),
++    ('P8-M43 features: rhs representative lower first', 'util/highs_solver_select.rs', '        if has_upper {\n            rhs_values.push(upper);\n        } else if has_lower {\n            rhs_values.push(lower);', '        if has_lower {\n            rhs_values.push(lower);\n        } else if has_upper {\n            rhs_values.push(upper);', 'solver_select', 'killed', 'phase8'),
++    ('P8-M44 features: major dimension swapped', 'util/highs_solver_select.rs', 'let num_major = if colwise { num_col } else { num_row };', 'let num_major = if colwise { num_row } else { num_col };', 'solver_select', 'killed', 'phase8'),
++    ('P8-M45 features: matrix needs more starts', 'util/highs_solver_select.rs', 'matrix.start_.len() as HighsInt >= num_major + 1', 'matrix.start_.len() as HighsInt > num_major + 1', 'solver_select', 'killed', 'phase8'),
++    ('P8-M46 features: dense row threshold min', 'util/highs_solver_select.rs', 'cxx::max(K_DENSE_ROW_FACTOR * mean_row_count, K_DENSE_ROW_MIN_COUNT)', 'cxx::min(K_DENSE_ROW_FACTOR * mean_row_count, K_DENSE_ROW_MIN_COUNT)', 'solver_select', 'killed', 'phase8'),
++    ('P8-M47 features: dense row at the threshold', 'util/highs_solver_select.rs', 'if count as f64 > dense_row_threshold {', 'if count as f64 >= dense_row_threshold {', 'solver_select', 'killed', 'phase8'),
++    ('P8-M48 features: safe ratio divides by zero', 'util/highs_solver_select.rs', '    if denominator <= 0.0 {', '    if denominator < 0.0 {', 'solver_select', 'killed', 'phase8'),
++    ('P8-M49 features: density over rows plus columns', 'util/highs_solver_select.rs', 'f.matrix_nonzero_density = safe_ratio(d_num_nz, d_num_row * d_num_col);', 'f.matrix_nonzero_density = safe_ratio(d_num_nz, d_num_row + d_num_col);', 'solver_select', 'killed', 'phase8'),
++    # P8-M50 is equivalent: with one value the loop's only step ends a run of length 1, which is not
++    # counted, so the result is 0/1 = 0, as the early exit returns.
++    ('P8-M50 features: almost identical early exit below one', 'util/highs_solver_select.rs', '    if n < 2 {\n        return 0.0;', '    if n < 1 {\n        return 0.0;', 'solver_select', 'equivalent', 'phase8'),
++    ('P8-M51 features: almost identical with a strict tolerance', 'util/highs_solver_select.rs', '(values[i] - values[i - 1]) <= tol * cxx::max(1.0, values[i].abs())', '(values[i] - values[i - 1]) < tol * cxx::max(1.0, values[i].abs())', 'solver_select', 'killed', 'phase8'),
++    ('P8-M52 features: almost identical scaled by the smaller value', 'util/highs_solver_select.rs', 'tol * cxx::max(1.0, values[i].abs())', 'tol * cxx::max(1.0, values[i - 1].abs())', 'solver_select', 'killed', 'phase8'),
++    ('P8-M53 features: feature 11 and 12 swapped', 'util/highs_solver_select.rs', '            11 => self.relative_num_boxed_cols,\n            12 => self.relative_num_singly_bounded_cols,', '            11 => self.relative_num_singly_bounded_cols,\n            12 => self.relative_num_boxed_cols,', 'solver_select', 'killed', 'phase8'),
++    ('P8-M54 features: rowwise column counts dropped', 'util/highs_solver_select.rs', '                } else {\n                    col_count[minor] += 1;', '                } else {\n                    col_count[minor] += 0;', 'solver_select', 'killed', 'phase8'),
++    ('P8-M55 trees: threshold compared strictly', 'util/highs_solver_select.rs', 'node = if value as f64 <= model.threshold[node] { model.left[node] } else { model.right[node] } as usize;', 'node = if (value as f64) < model.threshold[node] { model.left[node] } else { model.right[node] } as usize;', 'solver_select', 'killed', 'phase8'),
++    ('P8-M56 trees: feature not rounded to single precision', 'util/highs_solver_select.rs', 'let value = f.feature(model.feature[node] as usize) as f32;', 'let value = f.feature(model.feature[node] as usize);', 'solver_select', 'killed', 'phase8'),
++    # P8-M57 is equivalent: no entry of kS1Left or kS2Left is 0 (leaves are -1, children have
++    # indices >= 1), so `>= 0` and `> 0` agree on every node.
++    ('P8-M57 trees: leaf test with positive left', 'util/highs_solver_select.rs', 'while model.left[node] >= 0 {', 'while model.left[node] > 0 {', 'solver_select', 'equivalent', 'phase8'),
++    ('P8-M58 trees: leaf values not summed', 'util/highs_solver_select.rs', 'sum += model.value[node];', 'sum = model.value[node];', 'solver_select', 'killed', 'phase8'),
++    ('P8-M59 trees: learning rate not applied', 'util/highs_solver_select.rs', 'let regret = model.initial[s as usize] + model.learning_rate * sum;', 'let regret = model.initial[s as usize] + sum;', 'solver_select', 'killed', 'phase8'),
++    ('P8-M60 trees: best regret starts at zero', 'util/highs_solver_select.rs', 'let mut best_regret = K_HIGHS_INF;', 'let mut best_regret = 0.0;', 'solver_select', 'killed', 'phase8'),
++    ('P8-M61 trees: min_num_nz itself sent to simplex', 'util/highs_solver_select.rs', 'if f.num_nz < model.min_num_nz {', 'if f.num_nz <= model.min_num_nz {', 'solver_select', 'killed', 'phase8'),
++    ('P8-M62 heuristic: HiPO for ill-conditioned', 'util/highs_solver_select.rs', 'if very_large && !ill_conditioned {', 'if very_large && ill_conditioned {', 'solver_select', 'killed', 'phase8'),
++    ('P8-M63 heuristic: dense rows not dense', 'util/highs_solver_select.rs', ' || f.relative_num_dense_rows > 1e-2;', ';', 'solver_select', 'killed', 'phase8'),
++    ('P8-M64 heuristic: rhs ratio not ill-conditioned', 'util/highs_solver_select.rs', 'f.relative_max_matrix_coefficient > 1e8 || f.relative_max_rhs_value > 1e8', 'f.relative_max_matrix_coefficient > 1e8', 'solver_select', 'killed', 'phase8'),
++    ('P8-M65 selectSolver: ranked features at min_num_nz', 'util/highs_solver_select.rs', '            if (lp.a_matrix_.num_nz() as f64) < K_S2_MODEL.min_num_nz {\n                return HighsSolverSelect::DualSimplex;\n            }\n            evaluate_model', '            if (lp.a_matrix_.num_nz() as f64) <= K_S2_MODEL.min_num_nz {\n                return HighsSolverSelect::DualSimplex;\n            }\n            evaluate_model', 'solver_select', 'killed', 'phase8'),
++    ('P8-M66 selectSolver: if-large strategies swapped', 'util/highs_solver_select.rs', '            if strategy == IPX_IF_LARGE {', '            if strategy != IPX_IF_LARGE {', 'solver_select', 'killed', 'phase8'),
++    ('P8-M67 selectSolver: unknown strategy to IPX', 'util/highs_solver_select.rs', '        _ => HighsSolverSelect::DualSimplex,', '        _ => HighsSolverSelect::Ipx,', 'solver_select', 'killed', 'phase8'),
++    ('P8-M68 model table: a root of strategy 1', 'util/highs_solver_select_models.rs', '    390, 397, 404, 411, 416, 421, 428, 433, 440, 447, 454, 459, 466, 473, 480, 487, 494, 501, 506,', '    390, 398, 404, 411, 416, 421, 428, 433, 440, 447, 454, 459, 466, 473, 480, 487, 494, 501, 506,', 'solver_select', 'killed', 'phase8'),
++    ('P8-M69 model table: a feature index of strategy 2', 'util/highs_solver_select_models.rs', '    29, 0, 0, 4, 0, 0, 26, 27, 0, 0, 0, 4, 26, 0, 0, 8, 0, 0, 27, 4, 0, 0, 14, 0, 0, 14, 26, 0, 0,', '    29, 0, 0, 5, 0, 0, 26, 27, 0, 0, 0, 4, 26, 0, 0, 8, 0, 0, 27, 4, 0, 0, 14, 0, 0, 14, 26, 0, 0,', 'solver_select', 'killed', 'phase8'),
++    ('P8-M70 model table: a threshold of strategy 2', 'util/highs_solver_select_models.rs', '    0.99999707937240601, 2.8883351660624612e-05, -2.0, -2.0, 0.48211607461234962, -2.0, -2.0,', '    0.99999707937240601, 2.8883351660624612e-05, -2.0, -2.0, 0.48311607461234962, -2.0, -2.0,', 'solver_select', 'killed', 'phase8'),
++    ('P8-M71 model table: a leaf value of strategy 1', 'util/highs_solver_select_models.rs', '    -0.45755251561868016, 0.0, -0.41209384856026493, 0.30989002736860061, 0.0, 0.0,', '    -0.45755251561868016, 0.0, -0.41209384856026393, 0.30989002736860061, 0.0, 0.0,', 'solver_select', 'killed', 'phase8'),
++    ('P8-M72 model table: learning rate of strategy 1', 'util/highs_solver_select_models.rs', '    learning_rate: 0.05,\n    num_tree: 100,\n    root: &K_S1_ROOT,', '    learning_rate: 0.5,\n    num_tree: 100,\n    root: &K_S1_ROOT,', 'solver_select', 'killed', 'phase8'),
++    ('P8-M73 model table: min_num_nz of strategy 2', 'util/highs_solver_select_models.rs', '    value: &K_S2_VALUE,\n    min_num_nz: 30808.0,', '    value: &K_S2_VALUE,\n    min_num_nz: 30809.0,', 'solver_select', 'killed', 'phase8'),
++    ('P8-M74 for_each: split rounds towards zero', 'parallel/mod.rs', 'let split = (start + end) >> 1;', 'let split = (start + end) / 2;', 'parallel_serial', 'killed', 'phase8'),
++    ('P8-M75 for_each: split loop stops below the grain', 'parallel/mod.rs', '            if end - start <= grain_size {\n                break;', '            if end - start < grain_size {\n                break;', 'parallel_serial', 'killed', 'phase8'),
++    ('P8-M76 for_each: waits before the lowest chunk', 'parallel/mod.rs', '        (f.borrow_mut())(start, end);\n        tg.task_wait(deque);', '        tg.task_wait(deque);\n        (f.borrow_mut())(start, end);', 'parallel_serial', 'killed', 'phase8'),
++    ('P8-M77 for_each: upper half starts one later', 'parallel/mod.rs', 'for_each_in(d, split, task_end, f, grain_size);', 'for_each_in(d, split + 1, task_end, f, grain_size);', 'parallel_serial', 'killed', 'phase8'),
++    ('P8-M78 push: overflow one task later', 'parallel/mod.rs', 'if head >= K_TASK_ARRAY_SIZE {', 'if head > K_TASK_ARRAY_SIZE {', 'parallel_serial', 'killed', 'phase8'),
++    ('P8-M79 sync: overflown at the array size', 'parallel/mod.rs', 'if head > K_TASK_ARRAY_SIZE {', 'if head >= K_TASK_ARRAY_SIZE {', 'parallel_serial', 'killed', 'phase8'),
++    ('P8-M80 sync: runs the oldest pending task (FIFO)', 'parallel/mod.rs', 'let slot = &mut self.slots[head - 1 - self.base];', 'let idx = self.slots.iter().position(|s| s.task.is_some()).unwrap_or(head - 1 - self.base);\n        let slot = &mut self.slots[idx];', 'parallel_serial', 'killed', 'phase8'),
++    ('P8-M81 cancel: task not marked', 'parallel/mod.rs', '                slot.cancelled = true;', '                slot.cancelled = false;', 'parallel_serial', 'killed', 'phase8'),
++    ('P8-M82 sync: runs cancelled tasks only', 'parallel/mod.rs', '            if !cancelled {', '            if cancelled {', 'parallel_serial', 'killed', 'phase8'),
++    ('P8-M83 TaskGroup::cancel skips the first task', 'parallel/mod.rs', 'for i in self.deque_head..deque.current_head() {', 'for i in self.deque_head + 1..deque.current_head() {', 'parallel_serial', 'killed', 'phase8'),
++    ('P8-M84 ~TaskGroup does not cancel', 'parallel/mod.rs', '        self.cancel(deque);\n        self.task_wait(deque);', '        self.task_wait(deque);', 'parallel_serial', 'killed', 'phase8'),
++    ('P8-M85 taskWait syncs once', 'parallel/mod.rs', '        while deque.current_head() > self.deque_head {', '        if deque.current_head() > self.deque_head {', 'parallel_serial', 'killed', 'phase8'),
++    ('P8-M86 push: overflown task runs before the head moves', 'parallel/mod.rs', '            HEAD.with(|h| h.set(head + 1));\n            f(self);', '            f(self);\n            HEAD.with(|h| h.set(head + 1));', 'parallel_serial', 'killed', 'phase8'),
++    ('P8-M87 isAvailable: pdqsort unavailable', 'highs_external_api.rs', 'HighsExtrasFeature::Pdqsort => true,', 'HighsExtrasFeature::Pdqsort => false,', 'solver_select', 'killed', 'phase8'),
++    ('P8-M88 isAvailable: CUDA available', 'highs_external_api.rs', 'HighsExtrasFeature::Cuda => false,', 'HighsExtrasFeature::Cuda => true,', 'solver_select', 'killed', 'phase8'),
++    ('P8-M89 isAvailable: any of the features', 'highs_external_api.rs', 'features.iter().all(|&f| Self::feature_is_available(f))', 'features.iter().any(|&f| Self::feature_is_available(f))', 'solver_select', 'killed', 'phase8'),
+     ("E4 getline also strips a trailing CR", "io/hmps_ff.rs",
+      "                strline.extend_from_slice(&self.data[self.pos..self.pos + p]);\n                self.pos += p + 1;\n                true",
+      "                strline.extend_from_slice(&self.data[self.pos..self.pos + p]);\n                if strline.last() == Some(&b'\\r') {\n                    strline.pop();\n                }\n                self.pos += p + 1;\n                true",
+--- a/crates/highs-oracle/tests/phase7.rs	2026-12-08 09:47:47.669684220 -0300
++++ b/crates/highs-oracle/tests/phase7.rs	2026-12-08 10:29:42.014965805 -0300
+@@ -10,6 +10,7 @@
+ mod harness;
+ #[path = "phase7_mods/lp_solver.rs"] mod lp_solver;
+ #[path = "phase7_mods/lp_solver_mutant_edges.rs"] mod lp_solver_mutant_edges;
++#[path = "phase7_mods/solve_lp_mutant_edges.rs"] mod solve_lp_mutant_edges;
+ 
+ use harness::*;
+ use highs_oracle::dump::Dump;
+--- a/crates/highs-oracle/tests/phase8.rs	2026-12-08 09:47:47.669369931 -0300
++++ b/crates/highs-oracle/tests/phase8.rs	2026-12-08 10:11:56.345376305 -0300
+@@ -15,6 +15,7 @@
+ //! (`phase7_mods/solve_lp.rs`).
+ 
+ mod harness;
++#[path = "phase8_mods/select_mutant_edges.rs"] mod select_mutant_edges;
+ 
+ use harness::{n, scale};
+ use highs_oracle::dump::{first_diff, Dump};
+--- a/crates/highs-oracle/tests/phase7_mods/solve_lp_mutant_edges.rs	1969-12-31 21:00:00.000000000 -0300
++++ b/crates/highs-oracle/tests/phase7_mods/solve_lp_mutant_edges.rs	2026-12-08 10:29:38.937414306 -0300
+@@ -0,0 +1,46 @@
++//! Stage 8a: edge programs added for the mutation check of `HighsSolve.cpp`
++//! (`tools/mutants.py`, P8-M1 onwards). The programs are compared as in
++//! `lp_solver.rs`.
++
++use super::lp_solver::LEdge;
++use super::*;
++
++/// The edges for the stage 8a mutants.
++#[test]
++fn solve_lp_mutant_edges_match() {
++    let inf = f64::INFINITY;
++    let mut t = Tally::default();
++    let mut case = 2000;
++    // 1. solveUnconstrainedLp with costs whose dual equals the dual
++    //    feasibility tolerance (+ and -), on every kind of column: a dual
++    //    at the tolerance is "sufficiently positive" (P8-M21), and a dual
++    //    infeasibility equal to the tolerance is not counted (P8-M24). With
++    //    the default tolerance (1e-7) and with 1e-5 set; minimizing and
++    //    maximizing; both overloads.
++    for tol in [None, Some(1e-5)] {
++        let d = tol.unwrap_or(f64::from_bits(0x3e7ad7f29abcaf48));
++        let bounds: [(f64, f64); 5] = [(0.0, inf), (-inf, 4.0), (-inf, inf), (0.0, 5.0), (-1.0, 1.0)];
++        for maximize in [false, true] {
++            for op in [16i64, 17] {
++                for sign in [1.0, -1.0] {
++                    // one column of each kind at a time, so that the model
++                    // status shows each count
++                    for &(l, u) in bounds.iter() {
++                        let mut e = LEdge::new(1);
++                        if let Some(v) = tol {
++                            e.option_d(5, v);
++                        }
++                        let lp = lp_colwise(&[sign * d], &[l], &[u], &[], &[], &[0, 0], &[], &[], maximize, b"at tolerance");
++                        e.load(&lp, true);
++                        e.op(|one| {
++                            one.i(op);
++                        });
++                        case += 1;
++                        e.check(&mut t, case);
++                    }
++                }
++            }
++        }
++    }
++    report(&t, "solveLp mutant edges");
++}
+--- a/crates/highs-oracle/tests/phase8_mods/select_mutant_edges.rs	1969-12-31 21:00:00.000000000 -0300
++++ b/crates/highs-oracle/tests/phase8_mods/select_mutant_edges.rs	2026-12-08 10:11:50.301376088 -0300
+@@ -0,0 +1,35 @@
++//! Stage 8a mutation check: edge cases of the solver selection that the
++//! other tests of this binary do not draw (see `tools/mutants.py`, P8-M*).
++
++use super::*;
++
++/// `selectSolverByHeuristic` on LPs that are dense only through their dense
++/// rows: density at most 1e-2, at most 25 nonzeros per row, and more than
++/// 1% of the rows longer than ten times the mean row length (P8-M63). The
++/// LPs are stored column- and row-wise.
++#[test]
++fn solver_select_mutant_edges_match() {
++    let inf = f64::INFINITY;
++    let mut t = Tally::default();
++    let mut cases = Vec::new();
++    // n rows and columns: a diagonal, and `dense` rows of `len` entries.
++    for (n, dense, len) in [(1000usize, 11usize, 100usize), (1000, 10, 100), (500, 6, 60), (2000, 21, 50)] {
++        let mut a = vec![vec![0.0; n]; n];
++        for (i, row) in a.iter_mut().enumerate() {
++            row[i] = 1.0 + (i % 7) as f64;
++        }
++        for row in a.iter_mut().take(dense) {
++            for v in row.iter_mut().take(len) {
++                *v = 2.0;
++            }
++        }
++        let lp = lp_from_rows(&a, vec![1.0; n], vec![0.0; n], vec![inf; n], vec![-inf; n], vec![1.0; n]);
++        cases.push(FCase { lp: rowwise(&lp), strategies: ALL_STRATEGIES.to_vec(), features: true });
++        cases.push(FCase { lp, strategies: ALL_STRATEGIES.to_vec(), features: true });
++    }
++    for (k, c) in cases.chunks(4).enumerate() {
++        check_features("selectSolver mutant edges", k as u64, c);
++        t.cases += c.len() as u64;
++    }
++    t.report("selectSolver mutant edges");
++}

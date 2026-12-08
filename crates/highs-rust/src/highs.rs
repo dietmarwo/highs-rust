@@ -46,7 +46,8 @@ use std::cell::{Ref, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 
-pub use placeholders::{HighsIis, HighsIisInfo, HighsPostsolveStack, ICrashInfo, PresolveComponent, PresolveComponentData, PresolveComponentInfo};
+pub use crate::lp_data::highs_iis::{HighsIis, HighsIisInfo};
+pub use placeholders::{HighsPostsolveStack, ICrashInfo, PresolveComponent, PresolveComponentData, PresolveComponentInfo};
 
 // ---------------------------------------------------------------------------
 // Version (lp_data/Highs.cpp; the values are those of the reference build's
@@ -102,10 +103,9 @@ pub static HEADER_LOGGED: AtomicBool = AtomicBool::new(false);
 // the type replaces it.
 
 pub mod placeholders {
-    use crate::lp_data::hconst::{HighsPostsolveStatus, HighsPresolveStatus, K_HIGHS_INF, K_IIS_STRATEGY_MIN};
+    use crate::lp_data::hconst::{HighsPostsolveStatus, HighsPresolveStatus};
     use crate::lp_data::highs_lp::HighsLp;
     use crate::lp_data::hstruct::{HighsBasis, HighsPresolveLog, HighsSolution};
-    use crate::model::highs_model::HighsModel;
     use crate::util::highs_int::HighsInt;
 
     /// Placeholder (Phase 9) for `presolve::HighsPostsolveStack`: the two
@@ -217,104 +217,6 @@ pub mod placeholders {
         pub details: Vec<ICrashIterationDetails>,
         pub x_values: Vec<f64>,
         pub total_time: f64,
-    }
-
-    /// `HighsIisInfo` (stage 8e ports its `update`).
-    #[derive(Clone, Debug)]
-    pub struct HighsIisInfo {
-        pub num_lp_solved: HighsInt,
-        pub sum_simplex_iteration_counts: HighsInt,
-        pub min_simplex_iteration_count: HighsInt,
-        pub max_simplex_iteration_count: HighsInt,
-        pub sum_simplex_times: f64,
-        pub min_simplex_time: f64,
-        pub max_simplex_time: f64,
-        pub iis_last_disptime: f64,
-        pub iis_num_disp_lines: HighsInt,
-    }
-
-    impl Default for HighsIisInfo {
-        fn default() -> Self {
-            HighsIisInfo {
-                num_lp_solved: 0,
-                sum_simplex_iteration_counts: 0,
-                min_simplex_iteration_count: 0,
-                max_simplex_iteration_count: 0,
-                sum_simplex_times: 0.0,
-                min_simplex_time: 0.0,
-                max_simplex_time: 0.0,
-                iis_last_disptime: -K_HIGHS_INF,
-                iis_num_disp_lines: 0,
-            }
-        }
-    }
-
-    impl HighsIisInfo {
-        /// `clear()`.
-        pub fn clear(&mut self) {
-            *self = Self::default();
-        }
-    }
-
-    /// Placeholder (stage 8e) for `HighsIis`: its data members, `clearData`
-    /// and `clear`. `status_` has no initialiser in the original; it is zero
-    /// here, as in zero-filled memory.
-    #[derive(Clone, Debug)]
-    pub struct HighsIis {
-        pub valid_: bool,
-        pub status_: HighsInt,
-        pub strategy_: HighsInt,
-        pub col_index_: Vec<HighsInt>,
-        pub row_index_: Vec<HighsInt>,
-        pub col_bound_: Vec<HighsInt>,
-        pub row_bound_: Vec<HighsInt>,
-        pub col_status_: Vec<HighsInt>,
-        pub row_status_: Vec<HighsInt>,
-        pub info_: HighsIisInfo,
-        pub model_: HighsModel,
-    }
-
-    impl Default for HighsIis {
-        fn default() -> Self {
-            HighsIis {
-                valid_: false,
-                status_: 0,
-                strategy_: K_IIS_STRATEGY_MIN as HighsInt,
-                col_index_: Vec::new(),
-                row_index_: Vec::new(),
-                col_bound_: Vec::new(),
-                row_bound_: Vec::new(),
-                col_status_: Vec::new(),
-                row_status_: Vec::new(),
-                info_: HighsIisInfo::default(),
-                model_: HighsModel::default(),
-            }
-        }
-    }
-
-    /// `kIisModelStatusUnknown`.
-    pub const K_IIS_MODEL_STATUS_UNKNOWN: HighsInt = 0;
-
-    impl HighsIis {
-        /// `clearData()`.
-        pub fn clear_data(&mut self) {
-            self.valid_ = false;
-            self.status_ = K_IIS_MODEL_STATUS_UNKNOWN;
-            self.strategy_ = K_IIS_STRATEGY_MIN as HighsInt;
-            self.col_index_.clear();
-            self.row_index_.clear();
-            self.col_bound_.clear();
-            self.row_bound_.clear();
-            self.col_status_.clear();
-            self.row_status_.clear();
-            self.model_.clear();
-        }
-
-        /// `clear()`.
-        pub fn clear(&mut self) {
-            self.clear_data();
-            self.info_.clear();
-        }
     }
 }
 

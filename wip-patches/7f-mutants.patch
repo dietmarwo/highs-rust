@@ -1,0 +1,517 @@
+--- a/tools/mutants.py
++++ b/tools/mutants.py
+@@ -483,9 +483,9 @@
+     ('P6-M69 PF ftran multiplies by the pivot', 'simplex/hsimplex_nla.rs', '                pivot_value /= self.pivot_value_[u(ix)];\n                rhs.array[u(pivot_index)] = pivot_value;', '                pivot_value *= self.pivot_value_[u(ix)];\n                rhs.array[u(pivot_index)] = pivot_value;', 'nla', 'killed', 'phase6'),
+     ('P6-M70 PF ftran keeps tiny pivot values', 'simplex/hsimplex_nla.rs', '            } else {\n                rhs.array[u(pivot_index)] = 0.0;\n            }', '            }', 'nla', 'killed', 'phase6'),
+     ('P6-M71 SimplexIterate clear keeps the basis', 'simplex/hsimplex_nla.rs', '        self.valid_ = false;\n        self.basis_.clear();', '        self.valid_ = false;', 'nla', 'killed', 'phase6'),
+-    ('P6-M72 SimplexBasis clear names it empty', 'simplex/simplex_struct.rs', 'self.debug_origin_name = b"None".to_vec();', 'self.debug_origin_name = Vec::new();', 'nla', 'killed', 'phase6'),
++    ('P6-M72 SimplexBasis clear names it empty', 'simplex/simplex_struct.rs', 'self.nonbasic_move_.clear();\n        self.debug_id = -1;\n        self.debug_update_count = -1;\n        self.debug_origin_name = b"None".to_vec();', 'self.nonbasic_move_.clear();\n        self.debug_id = -1;\n        self.debug_update_count = -1;\n        self.debug_origin_name = Vec::new();', 'nla', 'killed', 'phase6'),
+     ('P6-M73 update into PF when it is not valid', 'simplex/hsimplex_nla.rs', '        if !self.update_.valid_ {\n            self.factor_.update(', '        if self.update_.valid_ {\n            self.factor_.update(', 'nla', 'killed', 'phase6'),
+-    ('P6-M74 update keeps the refactor info', 'simplex/hsimplex_nla.rs', '        self.factor_.refactor_info_.clear();\n        if !self.update_.valid_', '        if !self.update_.valid_', 'nla', 'killed', 'phase6'),
++    ('P6-M74 update keeps the refactor info', 'simplex/hsimplex_nla.rs', '        self.factor_.refactor_info_.clear();\n        if !self.update_.valid_ {\n            self.factor_.update(aq', '        if !self.update_.valid_ {\n            self.factor_.update(aq', 'nla', 'killed', 'phase6'),
+     ('P6-M75 update reports forced', 'simplex/hsimplex_nla.rs', '        self.report_pack_value(lp, "  pack: aq Bf ", aq, false);', '        self.report_pack_value(lp, "  pack: aq Bf ", aq, true);', 'nla', 'killed', 'phase6'),
+     ('P6-M76 rowEp2Norm without the column scale', 'simplex/hsimplex_nla.rs', '/ (row_scale[u(i_row)] * col_scale_value);', '/ row_scale[u(i_row)];', 'nla', 'killed', 'phase6'),
+     ('P6-M77 rowEp2Norm unscaled norm2 when scaled', 'simplex/hsimplex_nla.rs', '        let Some(scale) = self.scale(lp) else {\n            return row_ep.norm2();\n        };\n        let row_scale = &scale.row;', '        let Some(scale) = self.scale(lp) else {\n            return row_ep.norm2();\n        };\n        if true {\n            return row_ep.norm2();\n        }\n        let row_scale = &scale.row;', 'nla', 'killed', 'phase6'),
+@@ -686,7 +686,7 @@
+     ('P7-M150 DSE error relative to the updated weight', 'simplex/hekk_control.rs', 'self.edge_weight_error_ = (updated_edge_weight - computed_edge_weight).abs() / max(1.0, computed_edge_weight);', 'self.edge_weight_error_ = (updated_edge_weight - computed_edge_weight).abs() / max(1.0, updated_edge_weight);', 'hekk_', 'killed', 'phase7'),
+     ('P7-M151 status: new basis invalidates the matrix', 'simplex/hekk.rs', '            LpAction::NewBasis => self.invalidate_basis(),', '            LpAction::NewBasis => self.invalidate_basis_matrix(),', 'hekk_', 'killed', 'phase7'),
+     ('P7-M152 invalidate keeps the stats', 'simplex/hekk.rs', '        self.invalidate_basis_matrix();\n        self.simplex_stats_.initialise(0);', '        self.invalidate_basis_matrix();', 'hekk_', 'killed', 'phase7'),
+-    ('P7-M153 clear data: cycling marker zero', 'simplex/hekk.rs', '        self.previous_iteration_cycling_detected = -K_HIGHS_I_INF;', '        self.previous_iteration_cycling_detected = 0;', 'hekk_', 'killed', 'phase7'),
++    ('P7-M153 clear data: cycling marker zero', 'simplex/hekk.rs', '        self.previous_iteration_cycling_detected = -K_HIGHS_I_INF;\n        self.solve_bailout_ = false;', '        self.previous_iteration_cycling_detected = 0;\n        self.solve_bailout_ = false;', 'hekk_', 'killed', 'phase7'),
+     ('P7-M154 bailout trace and callback order of the interrupt', 'simplex/hekk.rs', '                        if interrupt {\n                            self.log_dev(HighsLogType::Info, "User interrupt\\n", &[]);', '                        if !interrupt {\n                            self.log_dev(HighsLogType::Info, "User interrupt\\n", &[]);', 'hekk_', 'killed', 'phase7'),
+     ('P7-M155 time limit at equality', 'simplex/hekk.rs', '.borrow().read(0) > time_limit {', '.borrow().read(0) >= time_limit {', 'hekk_', 'killed', 'phase7'),
+     ('P7-M156 debugInitialise: call number not counted', 'simplex/hekk_debug.rs', '        self.debug_solve_call_num_ += 1;\n', '', 'hekk_', 'killed', 'phase7'),
+@@ -917,6 +917,97 @@
+     ('P7-M351 dual cleanup: primal without forced phase 2', 'simplex/hekk_dual.rs', 'crate::simplex::hekk_primal::HEkkPrimal::new(self.ekk).solve(true);', 'crate::simplex::hekk_primal::HEkkPrimal::new(self.ekk).solve(false);', 'hekk_solve', 'equivalent', 'phase7'),
+     ('P7-M352 dual cleanup: level limit reached one early', 'simplex/hekk_dual.rs', 'if self.ekk.dual_simplex_cleanup_level_ > max_dual_simplex_cleanup_level {', 'if self.ekk.dual_simplex_cleanup_level_ >= max_dual_simplex_cleanup_level {', 'hekk_solve', 'killed', 'phase7'),
+     ('P7-M353 solve: primal strategy ignores force_phase2', 'simplex/hekk.rs', 'let call_status = HEkkPrimal::new(self).solve(force_phase2);', 'let call_status = HEkkPrimal::new(self).solve(false);', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M354 solveLpSimplex: retained data check fails unless Ok', 'simplex/happ.rs', ') != HighsDebugStatus::LogicalError;', ') != HighsDebugStatus::Ok;', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M355 solveLpSimplex: useful basis not refined', 'simplex/happ.rs', '        refine_basis(solver_object.lp_, solver_object.solution_, solver_object.basis_);\n', '', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M356 solveLpSimplex: dualize on ignored', 'simplex/happ.rs', 'if dualize_strategy == K_HIGHS_OPTION_CHOOSE as HighsInt || dualize_strategy == K_HIGHS_OPTION_ON as HighsInt {', 'if dualize_strategy == K_HIGHS_OPTION_CHOOSE as HighsInt {', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M357 solveLpSimplex: dualize chosen at rows >= columns', 'simplex/happ.rs', 'if incumbent_lp.num_row_ < 10 * incumbent_lp.num_col_ {', 'if incumbent_lp.num_row_ < incumbent_lp.num_col_ {', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M358 solveLpSimplex: cost scale factor error keeps the model status', 'simplex/happ.rs', '            solver_object.ekk_instance_.model_status_ = HighsModelStatus::Notset;\n            return_status = HighsStatus::Error;\n        }\n        //', '            return_status = HighsStatus::Error;\n        }\n        //', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M359 solveLpSimplex: refine strategy solves directly', 'simplex/happ.rs', 'if unscaled_solution_strategy == K_SIMPLEX_UNSCALED_SOLUTION_STRATEGY_NONE\n            || unscaled_solution_strategy == K_SIMPLEX_UNSCALED_SOLUTION_STRATEGY_REFINE\n', 'if unscaled_solution_strategy == K_SIMPLEX_UNSCALED_SOLUTION_STRATEGY_NONE\n', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M360 solveLpSimplex: solution of the scaled LP not unscaled', 'simplex/happ.rs', '                unscale_solution(solver_object.solution_, &solver_object.lp_.scale_);\n', '', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M361 solveLpSimplex: unscaled dual infeasibilities ignored', 'simplex/happ.rs', '&& (num_unscaled_primal_infeasibilities != 0 || num_unscaled_dual_infeasibilities != 0);', '&& (num_unscaled_primal_infeasibilities != 0);', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M362 solveLpSimplex: infeasible scaled LP not refined', 'simplex/happ.rs', '                    || scaled_model_status == HighsModelStatus::Infeasible\n', '', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M363 solveLpSimplex: unknown scaled status not refined', 'simplex/happ.rs', '\n                    || scaled_model_status == HighsModelStatus::Unknown);', ');', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M364 solveLpSimplex: unrefined return status Ok', 'simplex/happ.rs', '                return_status = highs_status_from_highs_model_status(solver_object.model_status_);\n                return return_from', '                return_status = HighsStatus::Ok;\n                return return_from', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M365 solveLpSimplex: proof of infeasibility negated', 'simplex/happ.rs', 'if solver_object.ekk_instance_.proof_of_primal_infeasibility() {', 'if !solver_object.ekk_instance_.proof_of_primal_infeasibility() {', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M366 solveLpSimplex: refinement strategy from the dual infeasibilities', 'simplex/happ.rs', 'if num_unscaled_primal_infeasibilities == 0 || scaled_model_status', 'if num_unscaled_dual_infeasibilities == 0 || scaled_model_status', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M367 solveLpSimplex: Devex forced with DSE weights', 'simplex/happ.rs', '&& !status.has_dual_steepest_edge_weights {', '&& status.has_dual_steepest_edge_weights {', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M368 solveLpSimplex: phase 2 forced for the direct strategy', 'simplex/happ.rs', 'let force_phase2 = (unscaled_solution_strategy != K_SIMPLEX_UNSCALED_SOLUTION_STRATEGY_DIRECT)', 'let force_phase2 = (unscaled_solution_strategy == K_SIMPLEX_UNSCALED_SOLUTION_STRATEGY_DIRECT)', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M369 solveLpSimplex: objective bound refinement on primal infeasibilities', 'simplex/happ.rs', 'let objective_bound_refinement = solver_object.ekk_instance_.info_.num_dual_infeasibilities > 0;', 'let objective_bound_refinement = solver_object.ekk_instance_.info_.num_primal_infeasibilities > 0;', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M370 solveLpSimplex: edge weight strategy not restored', 'simplex/happ.rs', '        solver_object.ekk_instance_.info_.dual_edge_weight_strategy = saved_dual_edge_weight_strategy;\n', '', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M371 solveLpSimplex: max dual infeasibility from the primal', 'simplex/happ.rs', 'highs_info.max_dual_infeasibility = ekk_info.max_dual_infeasibility;', 'highs_info.max_dual_infeasibility = ekk_info.max_primal_infeasibility;', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M372 returnFromSolveLpSimplex: error return keeps HEkk', 'simplex/happ.rs', '        solver_object.ekk_instance_.clear();\n        return return_status;', '        return return_status;', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M373 returnFromSolveLpSimplex: complementarity reset when not optimal', 'simplex/happ.rs', '    if solver_object.model_status_ == HighsModelStatus::Optimal {\n        solver_object.highs_info_.num_complementarity_violations = 0;', '    if solver_object.model_status_ != HighsModelStatus::Optimal {\n        solver_object.highs_info_.num_complementarity_violations = 0;', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M374 ranging: basic values not clamped to the lower bound', 'lp_data/highs_ranging.rs', '        xi[i] = max(xi[i], blower_[i]);\n', '', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M375 ranging: dual at lower clamped the wrong way', 'lp_data/highs_ranging.rs', '                dj[j] = max(dj[j], 0.0);', '                dj[j] = min(dj[j], 0.0);', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M376 ranging: decrease delta sign', 'lp_data/highs_ranging.rs', 'dxi_dec[i] = blower_[i] - xi[i];', 'dxi_dec[i] = xi[i] - blower_[i];', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M377 ranging: primal ratio test takes the last tie', 'lp_data/highs_ranging.rs', 'if myt_inc > theta_inc {', 'if myt_inc >= theta_inc {', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M378 ranging: primal decrease ratio sign', 'lp_data/highs_ranging.rs', 'let theta_dec = (if alpha > 0.0 { dxi_inc[i] } else { dxi_dec[i] }) / -alpha;', 'let theta_dec = (if alpha > 0.0 { dxi_inc[i] } else { dxi_dec[i] }) / alpha;', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M379 ranging: limiting bound of the increase', 'lp_data/highs_ranging.rs', 'wxj_inc[ju] = if alpha < 0.0 { 1 } else { -1 };', 'wxj_inc[ju] = if alpha > 0.0 { 1 } else { -1 };', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M380 ranging: dual ratio test takes the last tie', 'lp_data/highs_ranging.rs', 'if tci_dec[i] < theta_dec {', 'if tci_dec[i] <= theta_dec {', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M381 ranging: entering column as the row index', 'lp_data/highs_ranging.rs', '                jci_inc[i] = j;', '                jci_inc[i] = i as HighsInt;', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M382 ranging: bound flip at the upper bound not leaving', 'lp_data/highs_ranging.rs', 'if ixj_inc[ju] != -1 && value <= upper_[ju] {', 'if ixj_inc[ju] != -1 && value < upper_[ju] {', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M383 ranging: nonbasic cost up sign', 'lp_data/highs_ranging.rs', 'c_up_c[ju] = cost_[ju] + ddj_inc[ju];', 'c_up_c[ju] = cost_[ju] - ddj_inc[ju];', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M384 ranging: nonbasic cost up leaving variable', 'lp_data/highs_ranging.rs', 'c_up_l[ju] = jxj_dec[ju];', 'c_up_l[ju] = jxj_inc[ju];', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M385 ranging: nonbasic cost down compared with -inf', 'lp_data/highs_ranging.rs', 'if ddj_dec[ju] != H_INF {', 'if ddj_dec[ju] != -H_INF {', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M386 ranging: basic cost up from the decrease', 'lp_data/highs_ranging.rs', 'c_up_c[j] = cost_[j] + tci_inc[i];', 'c_up_c[j] = cost_[j] + tci_dec[i];', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M387 ranging: basic cost up leaving variable swapped', 'lp_data/highs_ranging.rs', 'c_up_l[j] = if nmove_[u(je)] > 0 { jxj_inc[u(je)] } else { jxj_dec[u(je)] };', 'c_up_l[j] = if nmove_[u(je)] > 0 { jxj_dec[u(je)] } else { jxj_inc[u(je)] };', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M388 ranging: free nonbasic bound down', 'lp_data/highs_ranging.rs', 'b_dn_b[ju] = -H_INF;\n                b_dn_f[ju] = objective;', 'b_dn_b[ju] = H_INF;\n                b_dn_f[ju] = objective;', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M389 ranging: bound up entering variable swapped', 'lp_data/highs_ranging.rs', 'b_up_e[ju] = if wxj_inc[ju] > 0 { jci_inc[i] } else { jci_dec[i] };', 'b_up_e[ju] = if wxj_inc[ju] > 0 { jci_dec[i] } else { jci_inc[i] };', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M390 ranging: bound up capped at an upper bound it sits at', 'lp_data/highs_ranging.rs', 'if value_[ju] != upper_[ju] && b_up_b[ju] > upper_[ju] {', 'if b_up_b[ju] > upper_[ju] {', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M391 ranging: bound down capped objective sign', 'lp_data/highs_ranging.rs', 'b_dn_f[ju] = objective + sense_f * (lower_[ju] - upper_[ju]) * dualv;', 'b_dn_f[ju] = objective + sense_f * (upper_[ju] - lower_[ju]) * dualv;', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M392 ranging: basic bound flip without the move', 'lp_data/highs_ranging.rs', 'let delta = jmove as f64 * (upper_[jin] - lower_[jin]);', 'let delta = upper_[jin] - lower_[jin];', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M393 ranging: basic regular new value sign', 'lp_data/highs_ranging.rs', 'newx = xi[i] + delta * a_in / a_out;', 'newx = xi[i] - delta * a_in / a_out;', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M394 ranging: basic unlimited change at the wrong bound', 'lp_data/highs_ranging.rs', 'newx = if dir == -1 { lower_[j] } else { upper_[j] };', 'newx = if dir == -1 { upper_[j] } else { lower_[j] };', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M395 ranging: maximization cost down not negated', 'lp_data/highs_ranging.rs', '        for v in ranging.col_cost_dn.value_.iter_mut() {\n            *v = -*v;\n        }\n', '', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M396 ranging: objective without the sense', 'lp_data/highs_ranging.rs', 'let sense_f = sense as f64;', 'let sense_f = 1.0;', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M397 ranging: row bound up value not negated', 'lp_data/highs_ranging.rs', 'ranging.row_bound_up.value_ = b_dn_b[nc..nt].iter().map(|v| -v).collect();', 'ranging.row_bound_up.value_ = b_dn_b[nc..nt].to_vec();', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M398 ranging: simplex data not unscaled', 'lp_data/highs_ranging.rs', '    solver_object.ekk_instance_.unscale_simplex(use_lp);\n', '', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M399 formSimplexLpBasisAndFactor: check-only scaling kept', 'lp_data/highs_solution.rs', '        if !passed_scaled {\n            solver_object.lp_.unapply_scale();\n        }\n', '', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M400 formSimplexLpBasisAndFactor: useful invalid basis not checked', 'lp_data/highs_solution.rs', 'let check_basis = solver_object.basis_.alien || (!solver_object.basis_.valid && solver_object.basis_.useful);', 'let check_basis = solver_object.basis_.alien;', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M401 formSimplexLpBasisAndFactor: basis stays alien', 'lp_data/highs_solution.rs', '        solver_object.basis_.alien = false;\n        // Unapply', '        // Unapply', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M402 formSimplexLpBasisAndFactor: setBasis error ignored', 'lp_data/highs_solution.rs', '        if return_status == HighsStatus::Error {\n            return form_simplex_lp_basis_and_factor_return(return_status', '        if return_status == HighsStatus::Ok {\n            return form_simplex_lp_basis_and_factor_return(return_status', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M403 formSimplexLpBasisAndFactor: factor failure returns Ok', 'lp_data/highs_solution.rs', 'return form_simplex_lp_basis_and_factor_return(HighsStatus::Error, solver_object);', 'return form_simplex_lp_basis_and_factor_return(HighsStatus::Ok, solver_object);', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M404 formSimplexLpBasisAndFactorReturn: moved LP not unscaled', 'lp_data/highs_solution.rs', '    if solver_object.lp_.is_moved_ {\n        solver_object.lp_.move_back_lp_and_unapply_scaling(&mut solver_object.ekk_instance_.lp_);', '    if solver_object.lp_.is_moved_ {\n        *solver_object.lp_ = solver_object.ekk_instance_.lp_.move_out();', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M405 accommodateAlienBasis: logicals at structural indices', 'lp_data/highs_solution.rs', '            basic_index.push(num_col + i_row);', '            basic_index.push(i_row);', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M406 accommodateAlienBasis: basic columns reset to lower', 'lp_data/highs_solution.rs', '        if basis.col_status[i_col] == HighsBasisStatus::Basic {\n            basis.col_status[i_col] = HighsBasisStatus::Nonbasic;', '        if basis.col_status[i_col] == HighsBasisStatus::Basic {\n            basis.col_status[i_col] = HighsBasisStatus::Lower;', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M407 accommodateAlienBasis: missing logicals from the start of the list', 'lp_data/highs_solution.rs', 'let i_row = factor.row_with_no_pivot[(rank_deficiency + k) as usize];', 'let i_row = factor.row_with_no_pivot[k as usize];', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M408 resetModelStatusAndHighsInfo: objective kept', 'lp_data/highs_solution.rs', '    highs_info.objective_function_value = 0.0;\n    highs_info.primal_solution_status', '    highs_info.primal_solution_status', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M409 debugHighsLpSolution: model status and info not checked', 'lp_data/highs_solution_debug.rs', '    let check_model_status_and_highs_info = true;\n    // Define an empty Hessian', '    let check_model_status_and_highs_info = false;\n    // Define an empty Hessian', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M410 debugHighsLpSolution: model status not passed', 'lp_data/highs_solution_debug.rs', '        solver_object.model_status_,\n        solver_object.highs_info_,', '        HighsModelStatus::Notset,\n        solver_object.highs_info_,', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M411 debugHighsLpSolution: message dropped', 'lp_data/highs_solution_debug.rs', '    debug_highs_solution_full(\n        message,\n        &solver_object.options_.borrow(),', '    debug_highs_solution_full(\n        b"",\n        &solver_object.options_.borrow(),', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M412 profiling: primal clock with and without basis swapped', 'simplex/happ.rs', '                K_SUB_SOLVER_PR_SIMPLEX_BASIS\n            } else {\n                K_SUB_SOLVER_PR_SIMPLEX_NO_BASIS', '                K_SUB_SOLVER_PR_SIMPLEX_NO_BASIS\n            } else {\n                K_SUB_SOLVER_PR_SIMPLEX_BASIS', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M413 profiling: sub-solver clock not stopped', 'simplex/happ.rs', '                profiling.stop(profiling_clock);\n', '                let _ = profiling_clock;\n', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M414 profiling: start time recorded positive', 'lp_data/highs_interface.rs', 'thread_record.start_time[u(profiling_clock)] = -time_start;', 'thread_record.start_time[u(profiling_clock)] = time_start;', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M415 profiling: stop does not count the call', 'lp_data/highs_interface.rs', '            thread_record.num_call[u(profiling_clock)] += 1;\n', '', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M416 moveLp: incumbent not marked as moved', 'simplex/hekk.rs', '        incumbent_lp.is_moved_ = true;\n', '', 'lp_simplex', 'killed', 'phase7'),
++    ('P7-M417 nla_lp_incumbent_: not recorded for the incumbent', 'simplex/hekk.rs', '        self.simplex_nla_.set_lp_and_scale_pointers(lp);\n        self.nla_lp_incumbent_ = true;', '        self.simplex_nla_.set_lp_and_scale_pointers(lp);\n        self.nla_lp_incumbent_ = false;', 'lp_simplex', 'killed', 'phase7'),
++    # P7-M418 is equivalent: outside solveLpSimplex the flag is false only after the NLA was set from
++    # the HEkk's own LP (formSimplexLpBasisAndFactor, where an LP with scale factors is scaled) or
++    # cleared, so its scale pointer is unset and FTRAN reads only num_row_, which the moved-from HEkk
++    # LP keeps equal to the incumbent's (a probe saw 2 such rangings, both without scale, rows equal).
++    ('P7-M418 nla_lp_incumbent_: ranging FTRAN always on the incumbent', 'lp_data/highs_ranging.rs', 'let nla_lp: &HighsLp = if ekk_instance.nla_lp_incumbent_ { use_lp } else { &ekk_instance.lp_ };', 'let nla_lp: &HighsLp = use_lp;', 'lp_simplex', 'equivalent', 'phase7'),
++    ('P7-M419 debugRetainedDataOk: invert checked with the incumbent always', 'simplex/hekk_debug.rs', 'let nla_lp = if self.nla_lp_incumbent_ { lp } else { &self.lp_ };', 'let nla_lp = lp;', 'lp_simplex', 'killed', 'phase7'),
++    # P7-M420 is equivalent (the note is reached but redundant): in the 2 programs that reach H53 the
++    # port then panics reading the empty matrix, and the generator rejects a panic as a note.
++    ('P7-M420 H53 note dropped (debugRetainedDataOk)', 'simplex/hekk_debug.rs', '                crate::cxx::ub::note("H53: debugRetainedDataOk checks the invert with the moved-from LP of the HEkk instance");\n', '', 'lp_simplex', 'equivalent', 'phase7'),
++    # P7-M421 is equivalent (the note is reached but redundant): the 3 programs that reach it then
++    # reach the H51 invert note; of the 2 instance cases one panics and one completes with a dump
++    # equal to the reference's.
++    ('P7-M421 H51 note dropped (undualize weights)', 'simplex/hekk.rs', '            crate::cxx::ub::note("H51: undualize keeps the dual LP\'s steepest edge weights");\n', '', 'lp_simplex', 'equivalent', 'phase7'),
++    # P7-M422 is equivalent (the note is reached but redundant): in the 8 programs that reach it the
++    # port then panics; in the one instance case the solve completes, its dump equals the reference's,
++    # and the ranging after it panics (rejected).
++    ('P7-M422 H51 note dropped (undualize invert)', 'simplex/hekk.rs', '            crate::cxx::ub::note("H51: undualize keeps the dual LP\'s fresh invert");\n', '', 'lp_simplex', 'equivalent', 'phase7'),
++    # P7-M423 is equivalent (the note is reached but redundant): in the 2 programs that reach H52 the
++    # port then panics reading past the scale factors, and the generator rejects a panic as a note.
++    ('P7-M423 H52 note dropped (solveLpSimplex direct strategy)', 'simplex/happ.rs', '                ub::note("H52: solveLpSimplex moves back the dual LP and unscales it with the primal\'s scale factors");\n', '', 'lp_simplex', 'equivalent', 'phase7'),
++    ('P7-M424 H47 solve frame not marked indeterminate', 'simplex/happ.rs', '    solver_object.ekk_instance_.solve_frame_indeterminate_ = true;', '    solver_object.ekk_instance_.solve_frame_indeterminate_ = false;', 'lp_simplex', 'killed', 'phase7'),
++    # P7-M425 is equivalent on the gate: lp_simplex_mutant_edges_match (edge 3, 5 programs) reaches
++    # the read, but there the reference's indeterminate dualInfeasCount gives phase 2 like the port's 0
++    # (a probe that starts phase 1 instead makes the dumps differ). The note stays: the value is
++    # indeterminate (H47).
++    ('P7-M425 H47 note dropped (dualInfeasCount in the solve frame)', 'simplex/hekk_dual.rs', 'if !perturb_costs && (self.nested || self.ekk.solve_frame_indeterminate_) {', 'if !perturb_costs && self.nested {', 'lp_simplex', 'equivalent', 'phase7'),
++    ('P7-M426 H54 note dropped (ranging reads dxi[-1])', 'lp_data/highs_ranging.rs', '                        ub::note("H54: getRangingData reads dxi_inc[-1] or dxi_dec[-1]");\n', '', 'lp_simplex', 'killed', 'phase7'),
+     ("E4 getline also strips a trailing CR", "io/hmps_ff.rs",
+      "                strline.extend_from_slice(&self.data[self.pos..self.pos + p]);\n                self.pos += p + 1;\n                true",
+      "                strline.extend_from_slice(&self.data[self.pos..self.pos + p]);\n                if strline.last() == Some(&b'\\r') {\n                    strline.pop();\n                }\n                self.pos += p + 1;\n                true",
+--- a/crates/highs-oracle/tests/phase7.rs
++++ b/crates/highs-oracle/tests/phase7.rs
+@@ -9,6 +9,7 @@
+ 
+ mod harness;
+ #[path = "phase7_mods/lp_solver.rs"] mod lp_solver;
++#[path = "phase7_mods/lp_solver_mutant_edges.rs"] mod lp_solver_mutant_edges;
+ 
+ use harness::*;
+ use highs_oracle::dump::Dump;
+--- a/crates/highs-oracle/tests/phase7_mods/lp_solver.rs
++++ b/crates/highs-oracle/tests/phase7_mods/lp_solver.rs
+@@ -36,18 +36,18 @@
+ /// Mirror of the shim's `LState`. The callback, options, timer and
+ /// profiling are the shared handles that the solver object passes on.
+ #[derive(Clone)]
+-struct LState {
++pub(super) struct LState {
+     options: Rc<RefCell<HighsOptions>>,
+     timer: Rc<RefCell<HighsTimer>>,
+     callback: Rc<RefCell<HighsCallback>>,
+-    lp: HighsLp,
+-    basis: HighsBasis,
+-    solution: HighsSolution,
+-    info: HighsInfo,
+-    ekk: HEkk,
++    pub(super) lp: HighsLp,
++    pub(super) basis: HighsBasis,
++    pub(super) solution: HighsSolution,
++    pub(super) info: HighsInfo,
++    pub(super) ekk: HEkk,
+     ranging: HighsRanging,
+     profiling: Rc<RefCell<HighsProfiling>>,
+-    model_status: HighsModelStatus,
++    pub(super) model_status: HighsModelStatus,
+     /// What the trace hook and the callback write (see `EState`).
+     trace: Rc<RefCell<Dump>>,
+     interrupt_at: Rc<Cell<i64>>,
+@@ -421,10 +421,10 @@
+     static LP_SIZES: RefCell<(u64, u64)> = const { RefCell::new((0, 0)) };
+ }
+ 
+-struct LGen {
+-    st: LState,
+-    p: Prog,
+-    last_notes: Vec<&'static str>,
++pub(super) struct LGen {
++    pub(super) st: LState,
++    pub(super) p: Prog,
++    pub(super) last_notes: Vec<&'static str>,
+     solves: u64,
+     solves_rejected: u64,
+ }
+@@ -436,7 +436,7 @@
+ 
+     /// Runs `one` on the shadow; keeps it if the port noted no undefined
+     /// behaviour of the original and did not panic, else restores the state.
+-    fn try_op(&mut self, one: Prog) -> bool {
++    pub(super) fn try_op(&mut self, one: Prog) -> bool {
+         if std::env::var("HIGHS_ORACLE_GEN_TRACE").is_ok() {
+             eprintln!("gen op: ia {:?} da {:?}", &one.ia[..one.ia.len().min(12)], &one.da[..one.da.len().min(12)]);
+         }
+@@ -529,7 +529,7 @@
+         true
+     }
+ 
+-    fn op(&mut self, f: impl FnOnce(&mut Prog)) -> bool {
++    pub(super) fn op(&mut self, f: impl FnOnce(&mut Prog)) -> bool {
+         let mut one = Prog::default();
+         f(&mut one);
+         self.try_op(one)
+@@ -604,7 +604,7 @@
+ 
+     /// The caps that keep the dumps bounded: an iteration limit, and a trace
+     /// frequency that grows with the model.
+-    fn caps(&mut self) {
++    pub(super) fn caps(&mut self) {
+         let ntot = (self.st.lp.num_col_ + self.st.lp.num_row_) as usize;
+         if self.st.options.borrow().simplex_iteration_limit > 1000 {
+             self.op(|one| {
+@@ -633,7 +633,7 @@
+         self.solve_with(install, active, interrupt_at)
+     }
+ 
+-    fn solve_with(&mut self, install: bool, active: bool, interrupt_at: i64) -> bool {
++    pub(super) fn solve_with(&mut self, install: bool, active: bool, interrupt_at: i64) -> bool {
+         self.solves += 1;
+         let accepted = self.op(|one| {
+             one.i(4).i(install as i64).i(active as i64).i(interrupt_at);
+@@ -1091,42 +1091,42 @@
+ // ---------------------------------------------------------------------
+ // Deterministic edges
+ 
+-struct LEdge {
+-    lg: LGen,
+-    dev: i32,
++pub(super) struct LEdge {
++    pub(super) lg: LGen,
++    pub(super) dev: i32,
+     /// The shadow run's log (for the searches).
+-    log: Rc<RefCell<Vec<u8>>>,
++    pub(super) log: Rc<RefCell<Vec<u8>>>,
+ }
+ 
+ impl LEdge {
+-    fn new(dev: i32) -> Self {
++    pub(super) fn new(dev: i32) -> Self {
+         let log = Rc::new(RefCell::new(Vec::new()));
+         let opt = rust_options(&log, dev as HighsInt);
+         LEdge { lg: LGen::new(&opt), dev, log }
+     }
+     /// An operation that must be inside the domain.
+-    fn op(&mut self, f: impl FnOnce(&mut Prog)) {
++    pub(super) fn op(&mut self, f: impl FnOnce(&mut Prog)) {
+         let mut one = Prog::default();
+         f(&mut one);
+         let ia: Vec<i64> = one.ia.iter().take(8).copied().collect();
+         assert!(self.lg.try_op(one), "edge operation outside the domain: {ia:?}: {:?}", self.lg.last_notes);
+     }
+-    fn option(&mut self, key: i64, v: i64) {
++    pub(super) fn option(&mut self, key: i64, v: i64) {
+         self.op(|one| {
+             one.i(1).i(key).i(v);
+         });
+     }
+-    fn option_d(&mut self, key: i64, v: f64) {
++    pub(super) fn option_d(&mut self, key: i64, v: f64) {
+         self.op(|one| {
+             one.i(1).i(key).d(v);
+         });
+     }
+-    fn option_f(&mut self, key: i64, v: i64) {
++    pub(super) fn option_f(&mut self, key: i64, v: i64) {
+         self.op(|one| {
+             one.i(13).i(key).i(v);
+         });
+     }
+-    fn load(&mut self, lp: &HighsLp, names: bool) {
++    pub(super) fn load(&mut self, lp: &HighsLp, names: bool) {
+         // The ranging file (printed at log_dev_level > 0) needs names.
+         let names = names || self.dev > 0;
+         self.op(|one| {
+@@ -1134,7 +1134,7 @@
+             one.i(0).i(names as i64);
+         });
+     }
+-    fn solve(&mut self) {
++    pub(super) fn solve(&mut self) {
+         self.lg.caps();
+         self.op(|one| {
+             one.i(4).i(1).i(1).i(0);
+@@ -1146,7 +1146,7 @@
+             one.i(4).i(1).i(1).i(at);
+         });
+     }
+-    fn ranging(&mut self) {
++    pub(super) fn ranging(&mut self) {
+         self.op(|one| {
+             one.i(7);
+         });
+@@ -1161,21 +1161,21 @@
+             one.i(op).vi(col).vi(row);
+         });
+     }
+-    fn check(self, t: &mut Tally, case: u64) {
++    pub(super) fn check(self, t: &mut Tally, case: u64) {
+         check_opt(run7f, "lp simplex edges", case, PROG, &self.lg.p, self.dev, |p, opt| run_lp_solver(p, opt));
+         t.cases += 1;
+     }
+ }
+ 
+ /// A two-column LP with rows `a` and bounds as given.
+-fn small_lp(a: &[Vec<f64>], cost: &[f64], cl: &[f64], cu: &[f64], rl: &[f64], ru: &[f64]) -> HighsLp {
++pub(super) fn small_lp(a: &[Vec<f64>], cost: &[f64], cl: &[f64], cu: &[f64], rl: &[f64], ru: &[f64]) -> HighsLp {
+     lp_of(a, cost, cl, cu, rl, ru)
+ }
+ 
+ /// A badly scaled LP on which scaling (equilibration) is applied: entries
+ /// spanning many orders of magnitude, so that the unscaled solution of the
+ /// scaled LP may miss the tolerances.
+-fn badly_scaled_lp(g: &mut Gen, n: usize, m: usize) -> HighsLp {
++pub(super) fn badly_scaled_lp(g: &mut Gen, n: usize, m: usize) -> HighsLp {
+     let inf = f64::INFINITY;
+     let mut a = vec![vec![0.0; n]; m];
+     for (i, row) in a.iter_mut().enumerate() {
+--- a/crates/highs-oracle/tests/phase7_mods/lp_solver_mutant_edges.rs
++++ b/crates/highs-oracle/tests/phase7_mods/lp_solver_mutant_edges.rs
+@@ -0,0 +1,208 @@
++//! Stage 7f: edge programs added for the mutation check of the LP solver
++//! object (`tools/mutants.py`, P7-M354 onwards). Each states the state it
++//! reaches; the programs are compared as in `lp_solver.rs`.
++
++use super::lp_solver::{badly_scaled_lp, small_lp, LEdge};
++use super::*;
++
++/// The edges for the stage 7f mutants.
++#[test]
++fn lp_simplex_mutant_edges_match() {
++    let inf = f64::INFINITY;
++    let mut t = Tally::default();
++    let mut case = 1000;
++    let mut next = || {
++        case += 1;
++        case
++    };
++    // 1. The unscaled LP solved directly (simplex_unscaled_solution_strategy
++    //    2) reaches the objective bound for the first time with primal
++    //    infeasibilities and no dual ones: solveLpSimplex does not solve
++    //    again with the primal simplex (P7-M369). Found by a search on the
++    //    port: badly scaled LPs, a bound below the optimal objective.
++    {
++        let mut g = Gen::new(0x6c70_6f62);
++        let mut found = 0;
++        let mut tried = 0;
++        while found < 3 && tried < 2000 {
++            tried += 1;
++            let (n, m) = (4 + g.below(6) as usize, 3 + g.below(5) as usize);
++            let lp = badly_scaled_lp(&mut g, n, m);
++            // The optimal objective without a bound.
++            let mut e = LEdge::new(0);
++            e.option_f(0, 2);
++            e.option_f(1, 2);
++            e.load(&lp, false);
++            e.lg.caps();
++            if !e.lg.solve_with(true, true, 0) || e.lg.st.model_status != HighsModelStatus::Optimal {
++                continue;
++            }
++            let objective = e.lg.st.info.objective_function_value;
++            let bound = objective - pick(&mut g, &[0.5, 0.1, 0.01]) * objective.abs() - 1e-3;
++            let set_up = |e: &mut LEdge| {
++                e.option_f(0, 2);
++                e.option_f(1, 2);
++                e.option_d(27, bound);
++            };
++            let mut e = LEdge::new(1);
++            set_up(&mut e);
++            e.load(&lp, false);
++            e.lg.caps();
++            if !e.lg.solve_with(true, true, 0) {
++                continue;
++            }
++            let st = &e.lg.st;
++            if st.model_status != HighsModelStatus::ObjectiveBound || st.info.num_primal_infeasibilities <= 0 || !st.lp.scale_.has_scaling {
++                continue;
++            }
++            found += 1;
++            let mut e = LEdge::new(1);
++            set_up(&mut e);
++            e.load(&lp, false);
++            e.solve();
++            e.check(&mut t, next());
++        }
++        eprintln!("    edges for the objective bound of the direct strategy: {found} LPs found in {tried} tried");
++        assert!(found > 0);
++    }
++    // 2. Ranging with a nonbasic free column of zero dual whose increasing
++    //    primal ratio test finds a row and whose decreasing one does not
++    //    (the basic logical has one infinite bound): the column enters the
++    //    dual ratio test of that row, and getRangingData reads
++    //    dxi_inc[-1] or dxi_dec[-1] (H54, P7-M426). The port rejects that
++    //    ranging; with the note dropped, the program holds it.
++    {
++        let mut hits = 0;
++        for (a2, rl, ru) in [(1.0, 0.0, inf), (1.0, -inf, 0.0), (-1.0, 0.0, inf), (-1.0, -inf, 0.0)] {
++            let lp = small_lp(&[vec![1.0, a2]], &[1.0, 0.0], &[0.0, -inf], &[10.0, inf], &[rl], &[ru]);
++            let mut e = LEdge::new(0);
++            e.load(&lp, false);
++            // A valid basis: x0 at its lower bound, the free x1 nonbasic at
++            // zero, the logical basic (optimal).
++            e.op(|one| {
++                one.i(2).i(1).i(0).i(1).vi(&[0i64, 3]).vi(&[1i64]);
++            });
++            e.solve();
++            let ranged = e.lg.op(|one| {
++                one.i(7);
++            });
++            if !ranged && e.lg.last_notes.iter().any(|n| n.starts_with("H54")) {
++                hits += 1;
++            }
++            e.check(&mut t, next());
++        }
++        eprintln!("    edges for H54: {hits} of 4 reach it");
++    }
++    // 3. A logical basis that is dual feasible for a dual feasibility
++    //    tolerance of 4 but has a dual infeasibility of 3: the dual simplex
++    //    is near-optimal without forced phase 2, so it reads dualInfeasCount
++    //    before setting it (H47 in the solve frame of solveLpSimplex,
++    //    P7-M425). The port rejects that solve; with the note dropped, the
++    //    program holds it.
++    {
++        let mut hits = 0;
++        // (In the second form the same LP is first solved with the default
++        // tolerance, so that the dual solver of that solve leaves its
++        // dualInfeasCount in the frame.)
++        for (k, (cost, tol)) in [(-3.0, 4.0), (-1.5, 2.0), (-30.0, 100.0), (-3.0, 4.0), (-30.0, 100.0)].into_iter().enumerate() {
++            let lp = small_lp(&[vec![1.0, 1.0]], &[cost, 0.5], &[0.0, 0.0], &[10.0, 10.0], &[1e-4], &[inf]);
++            let mut e = LEdge::new(1);
++            e.option(0, 1);
++            if k >= 3 {
++                e.load(&lp, false);
++                e.solve();
++            }
++            e.option_d(5, tol);
++            e.load(&lp, false);
++            e.lg.caps();
++            if !e.lg.solve_with(true, true, 0) && e.lg.last_notes.iter().any(|n| n.starts_with("H47")) {
++                hits += 1;
++            }
++            e.check(&mut t, next());
++        }
++        eprintln!("    edges for H47 (dualInfeasCount): {hits} of 5 reach it");
++    }
++    report(&t, "LP solver object mutant edges");
++}
++
++/// Dual simplex states that the gate's programs reach too rarely since
++/// stage 7e, found in the closing rerun of the stage 7d and 7e mutants.
++/// First a maximization LP with a finite objective bound, which the bound
++/// check takes with the sense (P7-M237).
++#[test]
++fn hekk_solve_rerun_mutant_edges_match() {
++    let mut t = Tally::default();
++    let log = Rc::new(RefCell::new(Vec::new()));
++    let opt = rust_options(&log, 0);
++    let inf = f64::INFINITY;
++    let mut case = 0;
++    let mut lp = lp_of(
++        &[vec![1.0, 2.0, 0.5], vec![1.0, -1.0, 1.0], vec![0.0, 3.0, 1.0]],
++        &[1.0, 2.0, 1.0],
++        &[0.0, 0.0, 0.0],
++        &[inf, inf, 10.0],
++        &[-inf, -inf, -inf],
++        &[8.0, 5.0, 6.0],
++    );
++    lp.sense_ = ObjSense::Maximize;
++    for bound in [-1000.0, -5.0, 0.5, 5.0, 1000.0] {
++        for strategy in [1, 4] {
++            let mut e = Edge::new(&opt);
++            e.option(0, strategy);
++            e.option_d(27, bound);
++            e.load(&lp);
++            e.solve(false, 0);
++            e.check(&mut t, case, 2);
++            case += 1;
++        }
++    }
++    // PAMI on badly scaled narrow boxes: a major update meets numerical
++    // trouble and rolls back its minor iterations, in a solve inside the
++    // domain (P7-M260: the rollback restores the iteration count). The
++    // LPs are those of a search on the port (most such solves stop on an
++    // H48 cycle); only the three of 600 whose solve rolls back and is
++    // accepted are compared.
++    let mut g = Gen::new(0x7061_6d69);
++    for seed in 0..474u64 {
++        let (nc, nr) = (12 + g.below(40) as usize, 6 + g.below(24) as usize);
++        let mut lp = HighsLp::default();
++        lp.num_col_ = nc as HighsInt;
++        lp.num_row_ = nr as HighsInt;
++        lp.col_cost_ = (0..nc).map(|j| [-1.3, 0.7, -0.45, 2.1, -0.9][j % 5] + j as f64 * 0.013).collect();
++        lp.col_lower_ = vec![0.0; nc];
++        lp.col_upper_ = (0..nc).map(|j| 0.2 + (j % 3) as f64 * 0.05).collect();
++        lp.row_lower_ = (0..nr).map(|i| if i % 2 == 0 { 2.0 + i as f64 * 0.13 } else { -f64::INFINITY }).collect();
++        lp.row_upper_ = (0..nr).map(|i| if i % 2 == 0 { f64::INFINITY } else { 1.5 + i as f64 * 0.07 }).collect();
++        lp.a_matrix_.start_ = vec![0];
++        let dens = pick(&mut g, &[2usize, 3, 4]);
++        for j in 0..nc {
++            for i in 0..nr {
++                if (i * 7 + j * 3) % 5 < dens {
++                    lp.a_matrix_.index_.push(i as HighsInt);
++                    let v = ((i * 13 + j * 5) % 11) as f64 * 0.17 - 0.6;
++                    lp.a_matrix_.value_.push(v * pick(&mut g, &[1.0, 1e-5, 3e3, 1e-3, 7.0, 1e4, 1e-6]));
++                }
++            }
++            lp.a_matrix_.start_.push(lp.a_matrix_.index_.len() as HighsInt);
++        }
++        lp.model_name_ = b"rollback".to_vec();
++        let edge = pick(&mut g, &[0i64, 1, 2, -1]);
++        if ![113, 271, 473].contains(&seed) {
++            continue;
++        }
++        let mut e = Edge::new(&opt);
++        e.option(25, 0);
++        e.option(21, 1);
++        e.option(0, 3);
++        e.option(1, edge);
++        e.option(19, 8);
++        e.option(20, 8);
++        e.option(8, 400);
++        e.option(9, 5);
++        e.load(&lp);
++        e.solve(false, 0);
++        e.check(&mut t, case, 0);
++        case += 1;
++    }
++    report(&t, "HEkk solve rerun mutant edges");
++}

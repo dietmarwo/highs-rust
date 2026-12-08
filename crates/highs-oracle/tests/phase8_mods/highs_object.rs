@@ -50,11 +50,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 mod highs_run;
 #[path = "highs_changes.rs"]
 mod highs_changes;
+#[path = "highs_analysis.rs"]
+mod highs_analysis;
 
 // ---------------------------------------------------------------------
 // Operation codes (as in step8b of the shim)
 
-const OP_NAMES: [&str; 124] = [
+const OP_NAMES: [&str; 148] = [
     "recreate",
     "clear",
     "clearModel",
@@ -181,6 +183,31 @@ const OP_NAMES: [&str; 124] = [
     "scaleCol",
     "scaleRow",
     "getObjectiveSense/Offset",
+    // Stage 8e
+    "getStandardFormLp",
+    "getFixedLp",
+    "getDualRay",
+    "getDualRaySparse",
+    "getDualUnboundednessDirection",
+    "getPrimalRay",
+    "getRanging",
+    "feasibilityRelaxation",
+    "getIllConditioning",
+    "getObjectiveBoundScaling",
+    "getIis",
+    "getBasicVariables",
+    "getBasisInverseRowSparse",
+    "getBasisInverseRow",
+    "getBasisInverseCol",
+    "getBasisSolve",
+    "getBasisTransposeSolve",
+    "getReducedRow",
+    "getReducedColumn",
+    "getKappa",
+    "putIterate",
+    "getIterate",
+    "crossover",
+    "writeIisModel",
 ];
 
 // ---------------------------------------------------------------------
@@ -1112,6 +1139,9 @@ fn step(st: &mut Interp, r: &mut Reader, o: &mut Dump) -> i64 {
         82..=123 => {
             has_status = highs_changes::step_8d(st, r, o, op, &mut status);
         }
+        124..=147 => {
+            has_status = highs_analysis::step_8e(st, r, o, op, &mut status);
+        }
         _ => has_status = false,
     }
     // Records of the user callback's calls (other than logging)
@@ -1467,7 +1497,7 @@ pub(super) fn enc_arr_d(p: &mut Prog, a: &Option<Vec<f64>>) {
 
 thread_local! {
     /// Accepted operations by code.
-    static OPS: RefCell<[u64; 124]> = const { RefCell::new([0; 124]) };
+    static OPS: RefCell<[u64; 148]> = const { RefCell::new([0; 148]) };
     /// Rejected operations by code and first note.
     pub(super) static REJECTIONS: RefCell<BTreeMap<String, u64>> = const { RefCell::new(BTreeMap::new()) };
     /// Statuses returned, by operation code and status.

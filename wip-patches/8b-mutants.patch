@@ -1,0 +1,698 @@
+--- a/tools/mutants.py	2026-12-08 13:02:05.086765099 -0300
++++ b/tools/mutants.py	2026-12-08 13:02:05.091009200 -0300
+@@ -1107,6 +1107,175 @@
+     ('P8-M87 isAvailable: pdqsort unavailable', 'highs_external_api.rs', 'HighsExtrasFeature::Pdqsort => true,', 'HighsExtrasFeature::Pdqsort => false,', 'solver_select', 'killed', 'phase8'),
+     ('P8-M88 isAvailable: CUDA available', 'highs_external_api.rs', 'HighsExtrasFeature::Cuda => false,', 'HighsExtrasFeature::Cuda => true,', 'solver_select', 'killed', 'phase8'),
+     ('P8-M89 isAvailable: any of the features', 'highs_external_api.rs', 'features.iter().all(|&f| Self::feature_is_available(f))', 'features.iter().any(|&f| Self::feature_is_available(f))', 'solver_select', 'killed', 'phase8'),
++    # ---- Stage 8b: the Highs object without solving (gate: highs_object_*) ----
++    ('P8-M90 clear: options not reset', 'lp_data/highs.rs', '        self.reset_options();\n        self.clear_model()', '        self.clear_model()', 'highs_object', 'killed', 'phase8'),
++    ('P8-M91 clearModel keeps the linear objectives', 'lp_data/highs.rs', '        self.model_.clear();\n        self.multi_linear_objective_.clear();', '        self.model_.clear();', 'highs_object', 'killed', 'phase8'),
++    ('P8-M92 clearSolverDualData invalidates all solver data', 'lp_data/highs.rs', '        self.clear_derived_model_properties();\n        self.invalidate_solver_dual_data();', '        self.clear_derived_model_properties();\n        self.invalidate_solver_data();', 'highs_object', 'killed', 'phase8'),
++    ('P8-M93 readOptions: empty name returns OK', 'lp_data/highs.rs', '"Empty file name so not reading options\\n", &[]);\n            return HighsStatus::Warning;', '"Empty file name so not reading options\\n", &[]);\n            return HighsStatus::Ok;', 'highs_object', 'killed', 'phase8'),
++    # Equivalent: loadOptionsFromFile returns kEmpty only for an empty file name, and readOptions returns its warning before calling it then.
++    ('P8-M94 readOptions: an empty file is not an error', 'lp_data/highs.rs', 'HighsLoadOptionsStatus::Error | HighsLoadOptionsStatus::Empty => return HighsStatus::Error', 'HighsLoadOptionsStatus::Error => return HighsStatus::Error', 'highs_object', 'equivalent', 'phase8'),
++    ('P8-M95 writeOptions: deviations flag inverted', 'lp_data/highs.rs', 'write_options_to_file(&file.stream, &o.log_options, &o.s, report_only_deviations, file_type)', 'write_options_to_file(&file.stream, &o.log_options, &o.s, !report_only_deviations, file_type)', 'highs_object', 'killed', 'phase8'),
++    ('P8-M96 getOptionName: index range off by one', 'lp_data/highs.rs', '        if index < 0 || index >= num_option {', '        if index < 1 || index >= num_option {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M97 getBoolOptionValues: default is current', 'lp_data/highs.rs', '                    *d = default;', '                    *d = current;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M98 getIntOptionValues: min is max', 'lp_data/highs.rs', 'Ok(OptionValues::Int { current, min, max, default }) => {\n                if let Some(v) = current_value {\n                    *v = current;\n                }\n                if let Some(v) = min_value {\n                    *v = min;', 'Ok(OptionValues::Int { current, min, max, default }) => {\n                if let Some(v) = current_value {\n                    *v = current;\n                }\n                if let Some(v) = min_value {\n                    *v = max;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M99 run data: unavailable is OK', 'lp_data/highs.rs', '        } else if status == RunDataStatus::Unavailable {\n            HighsStatus::Warning', '        } else if status == RunDataStatus::Unavailable {\n            HighsStatus::Ok', 'highs_object', 'killed', 'phase8'),
++    ('P8-M100 writeInfo: stdout as Full', 'lp_data/highs.rs', 'let (call_status, file) = self.open_write_file(filename, "writeInfo", &mut file_type);', 'let (call_status, file) = self.open_write_file(filename, "writeInfo", &mut file_type);\n        file_type = HighsFileType::Full;', 'highs_object', 'killed', 'phase8'),
++    # Equivalent: formatOk accepts every MatrixFormat value (column-wise, row-wise and partitioned row-wise), so the error branch is dead in the original and in the port.
++    ('P8-M101 passModel: bad matrix format keeps the model', 'lp_data/highs.rs', '        } else if !lp.a_matrix_.format_ok() {\n            drop(o);\n            return self.clear_model_and_return_error();', '        } else if !lp.a_matrix_.format_ok() {\n            drop(o);\n            return HighsStatus::Error;', 'highs_object', 'equivalent', 'phase8'),
++    ('P8-M102 passModel: assessLp error keeps the model', 'lp_data/highs.rs', '        if return_status == HighsStatus::Error {\n            drop(o);\n            return self.clear_model_and_return_error();\n        }\n        self.model_.lp_.ensure_colwise();', '        if return_status == HighsStatus::Error {\n            drop(o);\n            return HighsStatus::Error;\n        }\n        self.model_.lp_.ensure_colwise();', 'highs_object', 'killed', 'phase8'),
++    ('P8-M103 passModel: model left row-wise', 'lp_data/highs.rs', '        }\n        self.model_.lp_.ensure_colwise();\n        if self.model_.lp_hessian_dimensions_compatible', '        }\n        if self.model_.lp_hessian_dimensions_compatible', 'highs_object', 'killed', 'phase8'),
++    ('P8-M104 passModel: assessHessian error keeps the model', 'lp_data/highs.rs', '            interpret_call_status(log_options, assess_hessian(&mut self.model_.hessian_, &o, None), return_status, "assessHessian");\n        if return_status == HighsStatus::Error {\n            drop(o);\n            return self.clear_model_and_return_error();', '            interpret_call_status(log_options, assess_hessian(&mut self.model_.hessian_, &o, None), return_status, "assessHessian");\n        if return_status == HighsStatus::Error {\n            drop(o);\n            return HighsStatus::Error;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M105 passModel: zero Hessian kept', 'lp_data/highs.rs', '                &[hi(hessian.dim_)],\n            );\n            hessian.clear();\n        }\n        if hessian.dim_ != 0 {\n            complete_hessian(self.model_.lp_.num_col_, hessian);\n        }\n        if o.write_matrix_image', '                &[hi(hessian.dim_)],\n            );\n        }\n        if hessian.dim_ != 0 {\n            complete_hessian(self.model_.lp_.num_col_, hessian);\n        }\n        if o.write_matrix_image', 'highs_object', 'killed', 'phase8'),
++    ('P8-M106 clearModelAndReturnError keeps the model', 'lp_data/highs.rs', '    fn clear_model_and_return_error(&mut self) -> HighsStatus {\n        self.clear_model();', '    fn clear_model_and_return_error(&mut self) -> HighsStatus {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M107 passModel: analysis note dropped', 'lp_data/highs.rs', '                    ub::note("passModel analyses an LP whose arrays do not match a column-wise LP of its dimensions");', '                    {}', 'highs_object', 'killed', 'phase8'),
++    ('P8-M108 raw passModel: a_index null not checked', 'lp_data/highs.rs', '        if a_num_nz != 0 && a_index.is_none() {\n            return self.null_argument_error("passModel", "a_index");\n        }', '', 'highs_object', 'killed', 'phase8'),
++    ('P8-M109 raw passModel: row-wise starts read for columns', 'lp_data/highs.rs', 'lp.a_matrix_.start_ = read_array(a_start, nr, "passModel reads past the end of a_start");', 'lp.a_matrix_.start_ = read_array(a_start, nc, "passModel reads past the end of a_start");', 'highs_object', 'killed', 'phase8'),
++    ('P8-M110 raw passModel: row-wise stored as column-wise', 'lp_data/highs.rs', '            lp.a_matrix_.start_[nr] = a_num_nz;\n            lp.a_matrix_.format_ = MatrixFormat::Rowwise;', '            lp.a_matrix_.start_[nr] = a_num_nz;\n            lp.a_matrix_.format_ = MatrixFormat::Colwise;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M111 raw passModel: sense other than -1 maximises', 'lp_data/highs.rs', 'lp.sense_ = if sense == ObjSense::Maximize as HighsInt { ObjSense::Maximize } else { ObjSense::Minimize };', 'lp.sense_ = if sense != ObjSense::Minimize as HighsInt { ObjSense::Maximize } else { ObjSense::Minimize };', 'highs_object', 'killed', 'phase8'),
++    ('P8-M112 raw passModel: Hessian always triangular', 'lp_data/highs.rs', 'hessian.format_ = if q_format == HessianFormat::Triangular as HighsInt { HessianFormat::Triangular } else { HessianFormat::Square };', 'hessian.format_ = HessianFormat::Triangular;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M113 read_array: past-the-end note dropped', 'lp_data/highs.rs', '    if v.len() < n {\n        ub::note(what);', '    if v.len() < n {\n        let _ = what;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M114 passHessian: incompatible Hessian kept', 'lp_data/highs.rs', '        if self.model_.lp_hessian_dimensions_compatible(&o.log_options) == HighsStatus::Error {\n            self.model_.hessian_.clear();', '        if self.model_.lp_hessian_dimensions_compatible(&o.log_options) == HighsStatus::Error {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M115 passHessian: zero Hessian kept', 'lp_data/highs.rs', '                &[hi(hessian.dim_)],\n            );\n            hessian.clear();\n        }\n        if hessian.dim_ != 0 {\n            complete_hessian(self.model_.lp_.num_col_, hessian);\n        }\n        drop(o);', '                &[hi(hessian.dim_)],\n            );\n        }\n        if hessian.dim_ != 0 {\n            complete_hessian(self.model_.lp_.num_col_, hessian);\n        }\n        drop(o);', 'highs_object', 'killed', 'phase8'),
++    ('P8-M116 passHessian: solver data kept', 'lp_data/highs.rs', '        drop(o);\n        let call_status = self.clear_solver();\n        return_status = interpret_call_status(&opt_rc.borrow().log_options, call_status, return_status, "clearSolver");\n        self.return_from_highs(return_status)\n    }\n\n    /// `passHessian(dim', '        drop(o);\n        let call_status = HighsStatus::Ok;\n        return_status = interpret_call_status(&opt_rc.borrow().log_options, call_status, return_status, "clearSolver");\n        self.return_from_highs(return_status)\n    }\n\n    /// `passHessian(dim', 'highs_object', 'killed', 'phase8'),
++    ('P8-M117 raw passHessian: always square', 'lp_data/highs.rs', 'hessian.format_ = if format == HessianFormat::Triangular as HighsInt { HessianFormat::Triangular } else { HessianFormat::Square };\n        if dim > 0 {', 'hessian.format_ = HessianFormat::Square;\n        if dim > 0 {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M118 Hessian oracle: dimension 0 accepted', 'lp_data/highs.rs', '        if dim <= 0 {\n            highs_log_user(&o.log_options, HighsLogType::Warning, "Ignoring Hessian oracle', '        if dim < 0 {\n            highs_log_user(&o.log_options, HighsLogType::Warning, "Ignoring Hessian oracle', 'highs_object', 'killed', 'phase8'),
++    ('P8-M119 Hessian oracle: dimension mismatch accepted', 'lp_data/highs.rs', '        if dim != num_col {\n            highs_log_user(', '        if dim > num_col {\n            highs_log_user(', 'highs_object', 'killed', 'phase8'),
++    ('P8-M120 checkHessianOracle: flag inverted', 'lp_data/highs.rs', 'self.model_.hessian_.check_oracle(&self.options_.borrow().log_options, exit_on_first_error)', 'self.model_.hessian_.check_oracle(&self.options_.borrow().log_options, !exit_on_first_error)', 'highs_object', 'killed', 'phase8'),
++    ('P8-M121 passLinearObjectives: old objectives kept', 'lp_data/highs.rs', '        let objectives = linear_objective.unwrap_or(&[]);\n        self.multi_linear_objective_.clear();', '        let objectives = linear_objective.unwrap_or(&[]);', 'highs_object', 'killed', 'phase8'),
++    ('P8-M122 passLinearObjectives: past-the-end note dropped', 'lp_data/highs.rs', '                    ub::note("passLinearObjectives reads past the end of linear_objective");', '                    {}', 'highs_object', 'killed', 'phase8'),
++    ('P8-M123 addLinearObjective: QP accepted', 'lp_data/highs.rs', '        if self.model_.is_qp() {\n            highs_log_user(\n                &self.options_.borrow().log_options,\n                HighsLogType::Error,\n                "Cannot define additional', '        if false {\n            highs_log_user(\n                &self.options_.borrow().log_options,\n                HighsLogType::Error,\n                "Cannot define additional', 'highs_object', 'killed', 'phase8'),
++    ('P8-M124 clearLinearObjectives: nothing cleared', 'lp_data/highs.rs', '        self.log_header();\n        self.multi_linear_objective_.clear();\n        HighsStatus::Ok', '        self.log_header();\n        HighsStatus::Ok', 'highs_object', 'killed', 'phase8'),
++    ('P8-M125 passColName: column num_col accepted', 'lp_data/highs.rs', '        if col < 0 || col >= num_col {\n            highs_log_user(', '        if col < 0 || col > num_col {\n            highs_log_user(', 'highs_object', 'killed', 'phase8'),
++    ('P8-M126 passColName: hash formed every time', 'lp_data/highs.rs', '        if lp.col_hash_.size() == 0 {\n            lp.col_hash_.form(&lp.col_names_);\n        }\n        let old_name', '        {\n            lp.col_hash_.form(&lp.col_names_);\n        }\n        let old_name', 'highs_object', 'killed', 'phase8'),
++    ('P8-M127 passColName: duplicate returns OK', 'lp_data/highs.rs', '        lp.col_names_[col as usize] = name.to_vec();\n        if is_duplicate {\n            HighsStatus::Warning', '        lp.col_names_[col as usize] = name.to_vec();\n        if is_duplicate {\n            HighsStatus::Ok', 'highs_object', 'killed', 'phase8'),
++    ('P8-M128 passRowName: old name not removed from the hash', 'lp_data/highs.rs', '        let old_name = lp.row_names_[row as usize].clone();', '        let old_name: Vec<u8> = Vec::new();', 'highs_object', 'killed', 'phase8'),
++    ('P8-M129 getColOrRowName: no check of the names size', 'lp_data/highs.rs', '        if index >= num_index_name {', '        if index > num_index_name {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M130 getColByName: hash formed every time', 'lp_data/highs.rs', '        if lp.col_hash_.size() == 0 {\n            lp.col_hash_.form(&lp.col_names_);\n        }\n        let from_method = b"Highs::getColByName";', '        {\n            lp.col_hash_.form(&lp.col_names_);\n        }\n        let from_method = b"Highs::getColByName";', 'highs_object', 'killed', 'phase8'),
++    ('P8-M131 getColIntegrality: integer without integrality', 'lp_data/highs.rs', 'lp.integrality_[col as usize] } else { HighsVarType::Continuous };', 'lp.integrality_[col as usize] } else { HighsVarType::Integer };', 'highs_object', 'killed', 'phase8'),
++    ('P8-M132 readModel: passes the model after a read error', 'lp_data/highs.rs', '                return_status = interpret_call_status(&o.log_options, call_status, return_status, "readModelFromFile");\n                if return_status == HighsStatus::Error {\n                    return return_status;\n                }', '                return_status = interpret_call_status(&o.log_options, call_status, return_status, "readModelFromFile");', 'highs_object', 'killed', 'phase8'),
++    ('P8-M133 readModel: passModel status ignored', 'lp_data/highs.rs', '        let call_status = self.pass_model(model);\n        return_status = interpret_call_status(&opt_rc.borrow().log_options, call_status, return_status, "passModel");', '        let _ = self.pass_model(model);', 'highs_object', 'killed', 'phase8'),
++    ('P8-M134 matrixImage: Hessian picture written for an empty name', 'lp_data/highs.rs', '        if !hessian_image_filename.is_empty() {', '        if !hessian_image_filename.is_empty() || matrix_image_filename.is_empty() {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M135 matrixImage: matrix error not returned', 'lp_data/highs.rs', '            if status != HighsStatus::Ok {\n                return status;\n            }', '', 'highs_object', 'killed', 'phase8'),
++    ('P8-M136 writePresolvedModel writes the incumbent', 'lp_data/highs.rs', '        self.write_local_model_of(LocalModel::Presolved, filename)', '        self.write_local_model_of(LocalModel::Incumbent, filename)', 'highs_object', 'killed', 'phase8'),
++    ('P8-M137 writeLocalModel: names normalised for MPS always', 'lp_data/highs.rs', '            let file_type = get_file_type(filename);', '            let file_type = get_file_type(filename);\n            let file_type = if file_type == HighsFileType::Lp { HighsFileType::Mps } else { file_type };', 'highs_object', 'killed', 'phase8'),
++    ('P8-M138 writeLocalModel: row-wise LP not made column-wise', 'lp_data/highs.rs', '            // Ensure that the LP is column-wise\n            lp.ensure_colwise();', '            // Ensure that the LP is column-wise', 'highs_object', 'killed', 'phase8'),
++    ('P8-M139 writeLocalModel: index bounds not assessed', 'lp_data/highs.rs', '            let call_status = lp.a_matrix_.assess_index_bounds(log_options);\n            if call_status == HighsStatus::Error {\n                return call_status;\n            }', '            let _ = lp.a_matrix_.assess_index_bounds(log_options);', 'highs_object', 'killed', 'phase8'),
++    ('P8-M140 writeLocalModel: repeated column names accepted', 'lp_data/highs.rs', '        if col_duplicate {', '        if col_duplicate && false {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M141 writeLocalModel: oracle Hessian written', 'lp_data/highs.rs', '            if model.hessian_.is_oracle() {\n                highs_log_user(\n                    log_options,', '            if false {\n                highs_log_user(\n                    log_options,', 'highs_object', 'killed', 'phase8'),
++    # Equivalent: in 8b every call that changes the LP's dimensions ends in returnFromHighs, so writeLocalModel finds the solution and basis sized already; the other checks of returnFromHighs are unreachable in 8b and the run clock is not running.
++    ('P8-M142 writeLocalModel: no returnFromHighs at the end', 'lp_data/highs.rs', '            drop(writer);\n        }\n        drop(o);\n        self.return_from_highs(return_status)', '            drop(writer);\n        }\n        drop(o);\n        return_status', 'highs_object', 'equivalent', 'phase8'),
++    ('P8-M143 reportModel: oracle line dropped', 'lp_data/highs.rs', '        } else if model.hessian_.is_oracle() {', '        } else if false {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M144 readBasis: inconsistent basis accepted', 'lp_data/highs.rs', '        if !is_basis_consistent(&self.model_.lp_, &read_basis) {', '        if false {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M145 readBasis: read into a fresh basis', 'lp_data/highs.rs', '        let mut read_basis = self.basis_.clone();', '        let mut read_basis = HighsBasis::default();', 'highs_object', 'killed', 'phase8'),
++    ('P8-M146 readBasis: basis not useful', 'lp_data/highs.rs', '        self.basis_ = read_basis;\n        self.basis_.valid = true;\n        self.basis_.useful = true;', '        self.basis_ = read_basis;\n        self.basis_.valid = true;\n        self.basis_.useful = false;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M147 writeBasis: names normalised for LP', 'lp_data/highs.rs', 'let call_status = normalise_names(&o.log_options, &mut self.model_.lp_, HighsFileType::Mps);\n        return_status = interpret_call_status(&o.log_options, call_status, return_status, "normaliseNames");\n        if !filename.is_empty() {\n            if !self.basis_.valid {', 'let call_status = normalise_names(&o.log_options, &mut self.model_.lp_, HighsFileType::Lp);\n        return_status = interpret_call_status(&o.log_options, call_status, return_status, "normaliseNames");\n        if !filename.is_empty() {\n            if !self.basis_.valid {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M148 writeBasis: null basis is OK', 'lp_data/highs.rs', '                    &[s(filename)],\n                );\n                return_status = HighsStatus::Warning;', '                    &[s(filename)],\n                );', 'highs_object', 'killed', 'phase8'),
++    ('P8-M149 setSolution: dual size from row_value', 'lp_data/highs.rs', '        let new_dual_solution = num_row > 0 && solution.row_dual.len() >= num_row as usize;', '        let new_dual_solution = num_row > 0 && solution.row_value.len() >= num_row as usize;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M150 setSolution: solver data kept', 'lp_data/highs.rs', '        if new_solution {\n            self.invalidate_solver_data();\n        } else {', '        if new_solution {\n            self.invalidate_solver_dual_data();\n        } else {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M151 setSolution: no feasibility check of the values', 'lp_data/highs.rs', 'assess_user_col_values(&self.model_.lp_, &o, num_col, None, &solution.col_value, true)', 'assess_user_col_values(&self.model_.lp_, &o, num_col, None, &solution.col_value, false)', 'highs_object', 'killed', 'phase8'),
++    ('P8-M152 setSolution: column duals not computed', 'lp_data/highs.rs', '            if num_col > 0 {\n                modifiable_solution.col_dual.resize(num_col as usize, 0.0);', '            if num_col > 1 {\n                modifiable_solution.col_dual.resize(num_col as usize, 0.0);', 'highs_object', 'killed', 'phase8'),
++    ('P8-M153 setSolution: dual values not valid', 'lp_data/highs.rs', '            self.solution_.dual_valid = true;', '            self.solution_.dual_valid = false;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M154 setSolution: no returnFromHighs', 'lp_data/highs.rs', '            self.solution_.dual_valid = true;\n        }\n        drop(o);\n        self.return_from_highs(return_status)', '            self.solution_.dual_valid = true;\n        }\n        drop(o);\n        return_status', 'highs_object', 'killed', 'phase8'),
++    ('P8-M155 sparse setSolution: null value accepted without index', 'lp_data/highs.rs', '        } else if value.is_none() {\n            return self.null_argument_error("setSolution", "value");', '        } else if value.is_none() && num_entries > 0 {\n            return self.null_argument_error("setSolution", "value");', 'highs_object', 'killed', 'phase8'),
++    ('P8-M156 sparse setSolution: dense read of num_entries', 'lp_data/highs.rs', 'let num_read = if index.is_some() { num_entries } else { num_col } as usize;', 'let num_read = if index.is_some() { num_entries } else { num_entries.max(num_col) } as usize;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M157 sparse setSolution: assessment status dropped', 'lp_data/highs.rs', 'interpret_call_status(&self.options_.borrow().log_options, call_status, return_status, "setSolution")', 'interpret_call_status(&self.options_.borrow().log_options, call_status, HighsStatus::Ok, "setSolution")', 'highs_object', 'killed', 'phase8'),
++    ('P8-M158 setBasis: alien basis without rows keeps basic', 'lp_data/highs.rs', 'let new_status = if status == HighsBasisStatus::Basic { HighsBasisStatus::Nonbasic } else { status };', 'let new_status = status;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M159 setBasis: alien basis without rows factored', 'lp_data/highs.rs', '        if basis.alien {\n            if num_row == 0 {', '        if basis.alien {\n            if num_row < 0 {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M160 setBasis: H56 read note dropped', 'lp_data/highs.rs', '                            ub::note("H56: setBasis reads past the alien basis\'s column statuses (no rows)");', '', 'highs_object', 'killed', 'phase8'),
++    # Equivalent (the note is redundant in 8b): returnFromHighs sizes basis_.col_status to num_col at the end of every call that changes the dimensions, so setBasis never writes past it.
++    ('P8-M161 setBasis: H56 write note dropped', 'lp_data/highs.rs', '                        None => ub::note("H56: setBasis writes past the basis\'s column statuses (no rows)"),', '                        None => {}', 'highs_object', 'equivalent', 'phase8'),
++    ('P8-M162 setBasis: size message with the user basis', 'lp_data/highs.rs', '                            Arg::I(self.basis_.col_status.len() as i32 as i64),\n                            Arg::I(self.basis_.row_status.len() as i32 as i64),', '                            Arg::I(basis.col_status.len() as i32 as i64),\n                            Arg::I(basis.row_status.len() as i32 as i64),', 'highs_object', 'killed', 'phase8'),
++    ('P8-M163 setBasis: alien basis not marked was_alien', 'lp_data/highs.rs', '                modifiable_basis.was_alien = true;', '                modifiable_basis.was_alien = false;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M164 setBasis: invalid basis accepted', 'lp_data/highs.rs', '            if !is_basis_consistent(&self.model_.lp_, basis) {\n                highs_log_user(&opt_rc.borrow().log_options, HighsLogType::Error, "setBasis: invalid basis', '            if false {\n                highs_log_user(&opt_rc.borrow().log_options, HighsLogType::Error, "setBasis: invalid basis', 'highs_object', 'killed', 'phase8'),
++    ('P8-M165 setBasis: empty origin overwrites the name', 'lp_data/highs.rs', '        if !origin.is_empty() {\n            self.basis_.debug_origin_name', '        if true {\n            self.basis_.debug_origin_name', 'highs_object', 'killed', 'phase8'),
++    # Unreached: needs an HEkk instance with a simplex basis or invert, which only a solve gives (stage 8c); in 8b setBasis's alien path completes the basis without touching HEkk.
++    ('P8-M166 setBasis: no newHighsBasis', 'lp_data/highs.rs', '        self.new_highs_basis();\n        HighsStatus::Ok\n    }\n\n    /// `setBasis()`.', '        HighsStatus::Ok\n    }\n\n    /// `setBasis()`.', 'highs_object', 'equivalent', 'phase8'),
++    ('P8-M167 setBasis(): basis not invalidated', 'lp_data/highs.rs', '        self.log_header();\n        self.invalidate_basis();\n        self.new_highs_basis();', '        self.log_header();\n        self.new_highs_basis();', 'highs_object', 'killed', 'phase8'),
++    # Unreached: needs an HEkk instance with a simplex basis or invert (stage 8c); in 8b NewBasis and NewBounds both find the HEkk status flags already false.
++    ('P8-M168 newHighsBasis: wrong LP action', 'lp_data/highs.rs', '        self.ekk_instance_.update_status(LpAction::NewBasis);', '        self.ekk_instance_.update_status(LpAction::NewBounds);', 'highs_object', 'equivalent', 'phase8'),
++    # Equivalent: HighsProfiling::initialize itself sets mip_ = sub_solver && mip, so the caller's sub_solver conjunct changes nothing.
++    ('P8-M169 profiling: MIP profiling without dev logging', 'lp_data/highs.rs', '            let mip = sub_solver && (K_HIGHS_ANALYSIS_LEVEL_MIP_TIME as HighsInt & o.highs_analysis_level) != 0;', '            let mip = (K_HIGHS_ANALYSIS_LEVEL_MIP_TIME as HighsInt & o.highs_analysis_level) != 0;', 'highs_object', 'equivalent', 'phase8'),
++    ('P8-M170 returnFromHighs: sizes not forced', 'lp_data/highs.rs', '        let mut return_status = highs_return_status;\n        self.force_highs_solution_basis_size();', '        let mut return_status = highs_return_status;', 'highs_object', 'killed', 'phase8'),
++    # Equivalent: in 8b the basis is wrongly sized in forceHighsSolutionBasisSize only after a dimension change, and every such path has invalidated it (useful = false) before.
++    ('P8-M171 forceSize: basis kept useful', 'lp_data/highs.rs', '            b.valid = false;\n            b.useful = false;\n            self.info_.basis_validity', '            b.valid = false;\n            self.info_.basis_validity', 'highs_object', 'equivalent', 'phase8'),
++    ('P8-M172 forceSize: new columns basic', 'lp_data/highs.rs', '        b.col_status.resize(num_col, HighsBasisStatus::Nonbasic);', '        b.col_status.resize(num_col, HighsBasisStatus::Basic);', 'highs_object', 'killed', 'phase8'),
++    ('P8-M173 invalidateSolverData: solution kept', 'lp_data/highs.rs', '        self.invalidate_solver_dual_data();\n        self.invalidate_solution();', '        self.invalidate_solver_dual_data();', 'highs_object', 'killed', 'phase8'),
++    ('P8-M174 invalidateSolverData: basis kept', 'lp_data/highs.rs', '        self.invalidate_solution();\n        self.invalidate_basis();\n        self.invalidate_ekk();', '        self.invalidate_solution();\n        self.invalidate_ekk();', 'highs_object', 'killed', 'phase8'),
++    # Unreached: needs an HEkk instance that a solve has set up (stage 8c); in 8b invalidate() finds it in its initial state.
++    ('P8-M175 invalidateSolverData: ekk kept', 'lp_data/highs.rs', '        self.invalidate_basis();\n        self.invalidate_ekk();\n        self.clear_iis();', '        self.invalidate_basis();\n        self.clear_iis();', 'highs_object', 'equivalent', 'phase8'),
++    ('P8-M176 invalidateSolverDualData: info kept', 'lp_data/highs.rs', '        self.invalidate_ranging();\n        self.invalidate_info();\n        self.invalidate_run_data();\n    }\n\n    /// `invalidateModelStatusSolutionAndInfo', '        self.invalidate_ranging();\n        self.invalidate_run_data();\n    }\n\n    /// `invalidateModelStatusSolutionAndInfo', 'highs_object', 'killed', 'phase8'),
++    ('P8-M177 invalidateBasis: basis kept valid', 'lp_data/highs.rs', '        self.info_.basis_validity = K_BASIS_VALIDITY_INVALID as HighsInt;\n        self.basis_.invalidate();', '        self.info_.basis_validity = K_BASIS_VALIDITY_INVALID as HighsInt;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M178 clearPresolve: status not reset', 'lp_data/highs.rs', '        self.model_presolve_status_ = HighsPresolveStatus::NotPresolved;', '        self.model_presolve_status_ = HighsPresolveStatus::NotReduced;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M179 releaseMemory: model kept', 'lp_data/highs.rs', '    pub fn release_memory(&mut self) -> HighsStatus {\n        self.clear_model();', '    pub fn release_memory(&mut self) -> HighsStatus {\n        self.clear_solver();', 'highs_object', 'killed', 'phase8'),
++    ('P8-M180 assessPrimalSolution: validity not stored', 'lp_data/highs.rs', '        self.solution_.value_valid = *valid;', '', 'highs_object', 'killed', 'phase8'),
++    ('P8-M181 assessPrimalSolution: feasible and infeasible swapped', 'lp_data/highs.rs', 'if *feasible { K_SOLUTION_STATUS_FEASIBLE as HighsInt } else { K_SOLUTION_STATUS_INFEASIBLE as HighsInt };', 'if *feasible { K_SOLUTION_STATUS_INFEASIBLE as HighsInt } else { K_SOLUTION_STATUS_FEASIBLE as HighsInt };', 'highs_object', 'killed', 'phase8'),
++    ('P8-M182 highsStatusToString: OK in capitals', 'lp_data/highs.rs', '            HighsStatus::Ok => "Ok",', '            HighsStatus::Ok => "OK",', 'highs_object', 'killed', 'phase8'),
++    ('P8-M183 presolveStatusToString: out of memory unrecognised', 'lp_data/highs.rs', '            HighsPresolveStatus::OutOfMemory => "Memory allocation error",\n', '', 'highs_object', 'killed', 'phase8'),
++    ('P8-M184 deprecationMessage: None treated as a method', 'lp_data/highs.rs', '        if alt_method_name == "None" {', '        if alt_method_name == "none" {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M185 writeSolution: sparse style goes on to ranging', 'lp_data/highs.rs', '        if style == K_SOLUTION_STYLE_SPARSE as HighsInt {\n            return Self::return_from_write_solution(file, return_status);\n        }', '', 'highs_object', 'killed', 'phase8'),
++    ('P8-M186 writeSolution: basis for the pretty style', 'lp_data/highs.rs', '        if style == K_SOLUTION_STYLE_RAW as HighsInt {\n            highs_fprintf_string', '        if style == K_SOLUTION_STYLE_PRETTY as HighsInt {\n            highs_fprintf_string', 'highs_object', 'killed', 'phase8'),
++    ('P8-M187 writeSolution: ranging for a QP', 'lp_data/highs.rs', '            if self.model_.is_mip() || self.model_.is_qp() {', '            if self.model_.is_mip() {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M188 writeSolution: ranging error not returned', 'lp_data/highs.rs', '            if return_status == HighsStatus::Error {\n                return Self::return_from_write_solution(file, return_status);\n            }\n            highs_fprintf_string(Some(&file.stream), &o.log_options, b"\\n# Ranging\\n");', '            highs_fprintf_string(Some(&file.stream), &o.log_options, b"\\n# Ranging\\n");', 'highs_object', 'killed', 'phase8'),
++    ('P8-M189 readSolution: style ignored', 'lp_data/highs.rs', 'read_solution_file(filename.as_bytes(), &o, &mut self.model_.lp_, &mut self.basis_, &mut self.solution_, style)', 'read_solution_file(filename.as_bytes(), &o, &mut self.model_.lp_, &mut self.basis_, &mut self.solution_, K_SOLUTION_STYLE_RAW as HighsInt)', 'highs_object', 'killed', 'phase8'),
++    ('P8-M190 getRangingInterface: status dropped', 'lp_data/highs_interface.rs', '        self.model_status_ = solver_object.model_status_;\n        status', '        self.model_status_ = solver_object.model_status_;\n        let _ = status;\n        HighsStatus::Ok', 'highs_object', 'killed', 'phase8'),
++    ('P8-M191 openWriteFile: Minimal default type', 'lp_data/highs.rs', '    pub(crate) fn open_write_file(&self, filename: &str, method_name: &str, file_type: &mut HighsFileType) -> (HighsStatus, Option<WriteFile>) {\n        *file_type = HighsFileType::Full;', '    pub(crate) fn open_write_file(&self, filename: &str, method_name: &str, file_type: &mut HighsFileType) -> (HighsStatus, Option<WriteFile>) {\n        *file_type = HighsFileType::Minimal;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M192 openWriteFile: file appended to', 'lp_data/highs.rs', '        let f = match std::fs::File::create(filename) {', '        let f = match std::fs::OpenOptions::new().append(true).create(true).open(filename) {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M193 logHeader: logged on every call', 'lp_data/highs.rs', '        if HEADER_LOGGED.swap(true, Ordering::SeqCst) {', '        if HEADER_LOGGED.load(Ordering::SeqCst) && false {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M194 highsLogHeader: minor for patch', 'io/highs_io.rs', '            Arg::I(crate::highs::HIGHS_VERSION_PATCH as i32 as i64),', '            Arg::I(crate::highs::HIGHS_VERSION_MINOR as i32 as i64),', 'highs_object', 'killed', 'phase8'),
++    ('P8-M195 closeLogFile: stream kept', 'lp_data/highs.rs', '            if let Some(stream) = o.log_options.log_stream.take() {', '            if let Some(stream) = o.log_options.log_stream.clone() {', 'highs_object', 'killed', 'phase8'),
++    # Equivalent: after closeLogFile no other handle of the stream exists in 8b (report copies live inside one call), and LogFile writes through an unbuffered File, so the bytes are the same whether it is closed now or when dropped.
++    ('P8-M196 closeLogFile: file not closed', 'lp_data/highs.rs', '                    LogStream::File(f) => f.borrow_mut().close(),', '                    LogStream::File(f) => {\n                        let _ = std::io::Write::flush(&mut *f.borrow_mut());\n                    }', 'highs_object', 'equivalent', 'phase8'),
++    ('P8-M197 LogFile: closed-stream note dropped', 'io/highs_io.rs', '                crate::cxx::ub::note("a message is written to a log stream that fclose has closed");', '', 'highs_object', 'killed', 'phase8'),
++    # Equivalent: the object is dropped with its options, so the log file's last handle goes too; LogFile is unbuffered, so the file holds the same bytes.
++    ('P8-M198 ~Highs: log file not closed', 'highs.rs', '    fn drop(&mut self) {\n        self.close_log_file();', '    fn drop(&mut self) {', 'highs_object', 'equivalent', 'phase8'),
++    ('P8-M199 setLogCallback: message after the callback is set', 'lp_data/highs_deprecated.rs', '        self.deprecation_message("setLogCallback", "setCallback");\n        self.options_.borrow_mut().log_options.user_log_callback = user_log_callback;', '        self.options_.borrow_mut().log_options.user_log_callback = user_log_callback;\n        self.deprecation_message("setLogCallback", "setCallback");', 'highs_object', 'killed', 'phase8'),
++    ('P8-M200 setHighsLogfile: output kept on', 'lp_data/highs_deprecated.rs', '        self.deprecation_message("setHighsLogfile", "None");\n        self.options_.borrow().output_flag.set(false);', '        self.deprecation_message("setHighsLogfile", "None");', 'highs_object', 'killed', 'phase8'),
++    ('P8-M201 setHotStart: warning', 'highs.rs', '        self.deprecation_message("setHotStart", "None");\n        HighsStatus::Error', '        self.deprecation_message("setHotStart", "None");\n        HighsStatus::Warning', 'highs_object', 'killed', 'phase8'),
++    ('P8-M202 constructor: presolve status not presolved', 'highs.rs', '            model_presolve_status_: HighsPresolveStatus::NotPresolved,', '            model_presolve_status_: HighsPresolveStatus::NotReduced,', 'highs_object', 'killed', 'phase8'),
++    ('P8-M203 clearIntegrality: nothing cleared', 'highs.rs', '        self.model_.lp_.integrality_.clear();\n        HighsStatus::Ok', '        HighsStatus::Ok', 'highs_object', 'killed', 'phase8'),
++    ('P8-M204 qFormatOk: square rejected', 'lp_data/highs_interface.rs', 'let ok_format = format == HessianFormat::Triangular as HighsInt || format == HessianFormat::Square as HighsInt;', 'let ok_format = format == HessianFormat::Triangular as HighsInt;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M205 qFormatOk: no exemption without nonzeros', 'lp_data/highs_interface.rs', '    pub(crate) fn q_format_ok(&self, num_nz: HighsInt, format: HighsInt) -> bool {\n        if num_nz == 0 {', '    pub(crate) fn q_format_ok(&self, num_nz: HighsInt, format: HighsInt) -> bool {\n        if num_nz < 0 {', 'highs_object', 'killed', 'phase8'),
++    # Unreached: needs a valid IIS (getIis, stage 8e).
++    ('P8-M206 optionChangeAction: IIS kept', 'lp_data/highs_interface.rs', '        if self.iis_.valid_ && self.options_.borrow().iis_strategy != self.iis_.strategy_ {', '        if false {', 'highs_object', 'equivalent', 'phase8'),
++    ('P8-M207 validLinearObjective: longer coefficient vector accepted', 'lp_data/highs_interface.rs', '        if linear_objective_coefficients_size != self.model_.lp_.num_col_ {', '        if linear_objective_coefficients_size < self.model_.lp_.num_col_ {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M208 validLinearObjective: priorities checked when blending', 'lp_data/highs_interface.rs', '        if !o.blend_multi_objectives && self.has_repeated_linear_objective_priorities(Some(linear_objective)) {', '        if self.has_repeated_linear_objective_priorities(Some(linear_objective)) {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M209 repeated priorities: one objective not compared', 'lp_data/highs_interface.rs', '        if num_linear_objective <= 0 || (num_linear_objective <= 1 && linear_objective.is_none()) {', '        if num_linear_objective <= 1 {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M210 repeated priorities: new one not compared', 'lp_data/highs_interface.rs', '                if lo.priority == priority0 {', '                if lo.priority == priority0 + 1 {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M211 loadOptions: quote not trimmed', 'io/load_options.rs', 'let non_chars: &[u8] = b"\\t\\n\\x0b\\x0c\\r\\"\' ";', 'let non_chars: &[u8] = b"\\t\\n\\x0b\\x0c\\r\\" ";', 'highs_object', 'killed', 'phase8'),
++    ('P8-M212 loadOptions: comment lines read', 'io/load_options.rs', "        if line.is_empty() || line[0] == b'#' || non_space.is_none() {", '        if line.is_empty() || non_space.is_none() {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M213 loadOptions: empty value accepted', 'io/load_options.rs', '            Some(e) if e + 1 < line.len() => e,', '            Some(e) => e,', 'highs_object', 'killed', 'phase8'),
++    # Equivalent: the port's printf stops %s at the first NUL byte, as C's does (edge 'options file lines with NUL').
++    ('P8-M214 loadOptions: error line printed past a NUL', 'io/load_options.rs', '    &b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())]', '    b', 'highs_object', 'equivalent', 'phase8'),
++    ('P8-M215 IStream::open: a directory fails', 'cxx/istream.rs', '                let _ = f.read_to_end(&mut bytes);\n                IStream::new(bytes)', '                if f.read_to_end(&mut bytes).is_err() {\n                    return IStream::failed();\n                }\n                IStream::new(bytes)', 'highs_object', 'killed', 'phase8'),
++    ('P8-M216 matrix picture: domain note dropped', 'util/highs_matrix_pic.rs', '        crate::cxx::ub::note("writeMatrixPicToFile reads outside the matrix (not column-wise of these dimensions)");', '', 'highs_object', 'killed', 'phase8'),
++    ('P8-M217 analyseMatrixSparsity: catK[-1] note dropped', 'util/highs_utils.rs', '            crate::cxx::ub::note("analyseMatrixSparsity reads catK[-1] for an empty dimension");', '', 'highs_object', 'killed', 'phase8'),
++    ('P8-M218 writeMps: H24 note dropped', 'io/hmpsio.rs', '                    crate::cxx::ub::note("H24: writeMps reads past the Hessian values or starts (noCostZeroColumn)");', '', 'highs_object', 'killed', 'phase8'),
++    ('P8-M219 setLocalOptionValue: sscanf note dropped', 'lp_data/highs_options.rs', '                crate::cxx::ub::note("setLocalOptionValue reads the uninitialised scanned_num_char of a failed sscanf");', '', 'highs_object', 'killed', 'phase8'),
++    ('P8-M220 writeHighsOptions: flag inverted', 'lp_data/highs_deprecated.rs', '        self.write_options(filename, report_only_non_default_values)', '        self.write_options(filename, !report_only_non_default_values)', 'highs_object', 'killed', 'phase8'),
++    ('P8-M221 resetHighsOptions: message after the reset', 'lp_data/highs_deprecated.rs', '        self.deprecation_message("resetHighsOptions", "resetOptions");\n        self.reset_options()', '        let status = self.reset_options();\n        self.deprecation_message("resetHighsOptions", "resetOptions");\n        status', 'highs_object', 'killed', 'phase8'),
++    # Stage 8b: one more mutant on the main path of each remaining public method
++    ('P8-M222 setOptionValue(bool): warning on error', 'lp_data/highs.rs', '            set_local_option_value_bool(&o.log_options, option, &mut o.s, value)\n        };\n        if status == OptionStatus::Ok {\n            return self.option_change_action();\n        }\n        HighsStatus::Error', '            set_local_option_value_bool(&o.log_options, option, &mut o.s, value)\n        };\n        if status == OptionStatus::Ok {\n            return self.option_change_action();\n        }\n        HighsStatus::Warning', 'highs_object', 'killed', 'phase8'),
++    ('P8-M223 setOptionValue(HighsInt): warning on error', 'lp_data/highs.rs', '            set_local_option_value_int(&o.log_options, option, &mut o.s, value)\n        };\n        if status == OptionStatus::Ok {\n            return self.option_change_action();\n        }\n        HighsStatus::Error', '            set_local_option_value_int(&o.log_options, option, &mut o.s, value)\n        };\n        if status == OptionStatus::Ok {\n            return self.option_change_action();\n        }\n        HighsStatus::Warning', 'highs_object', 'killed', 'phase8'),
++    ('P8-M224 setOptionValue(double): unknown option accepted', 'lp_data/highs.rs', '            set_local_option_value_double(&o.log_options, option, &mut o.s, value)\n        };\n        if status == OptionStatus::Ok {', '            set_local_option_value_double(&o.log_options, option, &mut o.s, value)\n        };\n        if status != OptionStatus::IllegalValue {', 'highs_object', 'killed', 'phase8'),
++    ('P8-M225 setOptionValue(string): warning on error', 'lp_data/highs.rs', '            set_local_option_value_string(&report_log_options, option, &mut o.log_options, &mut o.s, value)\n        };\n        if status == OptionStatus::Ok {\n            return self.option_change_action();\n        }\n        HighsStatus::Error', '            set_local_option_value_string(&report_log_options, option, &mut o.log_options, &mut o.s, value)\n        };\n        if status == OptionStatus::Ok {\n            return self.option_change_action();\n        }\n        HighsStatus::Warning', 'highs_object', 'killed', 'phase8'),
++    ('P8-M226 passOptions: warning on error', 'lp_data/highs.rs', '            pass_local_options(&o.log_options, &options.s, &mut o.s)\n        };\n        if status == OptionStatus::Ok {\n            return self.option_change_action();\n        }\n        HighsStatus::Error', '            pass_local_options(&o.log_options, &options.s, &mut o.s)\n        };\n        if status == OptionStatus::Ok {\n            return self.option_change_action();\n        }\n        HighsStatus::Warning', 'highs_object', 'killed', 'phase8'),
++    ('P8-M227 resetOptions: nothing reset', 'lp_data/highs.rs', '        reset_local_options(&mut self.options_.borrow_mut().s);\n        self.option_change_action()', '        self.option_change_action()', 'highs_object', 'killed', 'phase8'),
++    ('P8-M228 getOptionType: null type is OK', 'lp_data/highs.rs', 'let Some(type_) = type_ else { return self.null_argument_error("getOptionType", "type") };', 'let Some(type_) = type_ else { return HighsStatus::Ok };', 'highs_object', 'killed', 'phase8'),
++    ('P8-M229 getDoubleOptionValues: asks for an int option', 'lp_data/highs.rs', 'get_local_option_values(&o.log_options, option, &o.s, HighsOptionType::Double)', 'get_local_option_values(&o.log_options, option, &o.s, HighsOptionType::Int)', 'highs_object', 'killed', 'phase8'),
++    ('P8-M230 getStringOptionValues: default is current', 'lp_data/highs.rs', 'Ok(OptionValues::Str { current, default }) => {\n                if let Some(v) = current_value {\n                    *v = current;\n                }\n                if let Some(v) = default_value {\n                    *v = default;', 'Ok(OptionValues::Str { current, default }) => {\n                if let Some(v) = current_value {\n                    *v = current.clone();\n                }\n                if let Some(v) = default_value {\n                    *v = current;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M231 getRunDataType: warning on error', 'lp_data/highs.rs', 'run_data.as_bytes(), type_) == RunDataStatus::Ok {\n            return HighsStatus::Ok;\n        }\n        HighsStatus::Error', 'run_data.as_bytes(), type_) == RunDataStatus::Ok {\n            return HighsStatus::Ok;\n        }\n        HighsStatus::Warning', 'highs_object', 'killed', 'phase8'),
++    ('P8-M232 writeRunData: written as if valid', 'lp_data/highs.rs', 'write_run_data_to_file(&file.stream, self.run_data_.valid, &self.run_data_, file_type)', 'write_run_data_to_file(&file.stream, true, &self.run_data_, file_type)', 'highs_object', 'killed', 'phase8'),
++    ('P8-M233 getInfoValue(HighsInt): as if valid', 'lp_data/highs.rs', 'get_local_info_value_int(&self.options_.borrow().log_options, info.as_bytes(), self.info_.valid, &self.info_, value);', 'get_local_info_value_int(&self.options_.borrow().log_options, info.as_bytes(), true, &self.info_, value);', 'highs_object', 'killed', 'phase8'),
++    ('P8-M234 info: unavailable is an error', 'lp_data/highs.rs', '        } else if status == InfoStatus::Unavailable {\n            HighsStatus::Warning', '        } else if status == InfoStatus::Unavailable {\n            HighsStatus::Error', 'highs_object', 'killed', 'phase8'),
++    ('P8-M235 getInfoType: warning on error', 'lp_data/highs.rs', 'info.as_bytes(), type_) == InfoStatus::Ok {\n            return HighsStatus::Ok;\n        }\n        HighsStatus::Error', 'info.as_bytes(), type_) == InfoStatus::Ok {\n            return HighsStatus::Ok;\n        }\n        HighsStatus::Warning', 'highs_object', 'killed', 'phase8'),
++    ('P8-M236 passModelName: name cut to 8 bytes', 'lp_data/highs.rs', '        self.model_.lp_.model_name_ = name.to_vec();', '        self.model_.lp_.model_name_ = name.to_vec();\n        self.model_.lp_.model_name_.truncate(8);', 'highs_object', 'killed', 'phase8'),
++    ('P8-M237 getRowByName: reports as a column', 'lp_data/highs.rs', '        let from_method = b"Highs::getRowByName";\n        let is_column = false;', '        let from_method = b"Highs::getRowByName";\n        let is_column = true;', 'highs_object', 'killed', 'phase8'),
++    ('P8-M238 getObjectiveOffset: absolute value', 'lp_data/highs.rs', '        *offset = self.model_.lp_.offset_;', '        *offset = self.model_.lp_.offset_.abs();', 'highs_object', 'killed', 'phase8'),
++    ('P8-M239 clearSolver: solver data kept', 'lp_data/highs.rs', '        self.clear_derived_model_properties();\n        self.invalidate_solver_data();\n        self.ekk_instance_.clear();', '        self.clear_derived_model_properties();\n        self.ekk_instance_.clear();', 'highs_object', 'killed', 'phase8'),
++    ('P8-M240 openLogFile: warning', 'lp_data/highs.rs', '        highs_open_log_file(&mut o.log_options, &mut o.s, log_file);\n        HighsStatus::Ok', '        highs_open_log_file(&mut o.log_options, &mut o.s, log_file);\n        HighsStatus::Warning', 'highs_object', 'killed', 'phase8'),
++    ('P8-M241 clearModelNames: row names kept', 'highs.rs', '        self.model_.lp_.row_names_.clear();\n        HighsStatus::Ok', '        HighsStatus::Ok', 'highs_object', 'killed', 'phase8'),
++    ('P8-M242 ensureRowwise: made column-wise', 'highs.rs', '        self.model_.lp_.ensure_rowwise();', '        self.model_.lp_.ensure_colwise();', 'highs_object', 'killed', 'phase8'),
++    ('P8-M243 getNumOptions: 120', 'highs.rs', 'pub const NUM_USER_SETTABLE_OPTIONS: HighsInt = 121;', 'pub const NUM_USER_SETTABLE_OPTIONS: HighsInt = 120;', 'highs_object', 'killed', 'phase8'),
+     ("E4 getline also strips a trailing CR", "io/hmps_ff.rs",
+      "                strline.extend_from_slice(&self.data[self.pos..self.pos + p]);\n                self.pos += p + 1;\n                true",
+      "                strline.extend_from_slice(&self.data[self.pos..self.pos + p]);\n                if strline.last() == Some(&b'\\r') {\n                    strline.pop();\n                }\n                self.pos += p + 1;\n                true",
+--- a/crates/highs-oracle/tests/phase8.rs	2026-12-08 13:02:05.101842761 -0300
++++ b/crates/highs-oracle/tests/phase8.rs	2026-12-08 13:02:05.110671046 -0300
+@@ -20,6 +20,7 @@
+ /// Stage 8b: program 8, operations on a `Highs` object.
+ #[path = "phase8_mods/highs_object.rs"]
+ mod highs_object;
++#[path = "phase8_mods/highs_object_mutant_edges.rs"] mod highs_object_mutant_edges;
+ 
+ use harness::{n, scale};
+ use highs_oracle::dump::{first_diff, Dump};
+--- a/crates/highs-oracle/tests/phase8_mods/highs_object.rs	2026-12-08 13:02:05.126676962 -0300
++++ b/crates/highs-oracle/tests/phase8_mods/highs_object.rs	2026-12-08 13:02:05.134705311 -0300
+@@ -1149,7 +1149,7 @@
+ /// `check_prog` in `dir` (emptied first, removed after): a generated
+ /// program runs in the directory its shadow ran in, so that file contents
+ /// that name files (option files with a log file, for one) mean the same.
+-fn check_prog_in(what: &str, case: u64, p: &Prog, dir: String) -> ((Vec<u8>, Vec<u8>, Vec<u8>), Vec<(String, Vec<u8>)>) {
++pub(super) fn check_prog_in(what: &str, case: u64, p: &Prog, dir: String) -> ((Vec<u8>, Vec<u8>, Vec<u8>), Vec<(String, Vec<u8>)>) {
+     take_files(&dir);
+     if std::env::var("HIGHS_ORACLE_TRACE").is_ok() {
+         eprintln!("--- {what} case {case}: ia {:?}\n    da {:?}\n    sa {:?}", p.ia, p.da, String::from_utf8_lossy(&p.sa));
+@@ -1266,7 +1266,7 @@
+ /// Runs, once per process and before any other program 8, a program that
+ /// logs the header through the console, the log callback and a log file,
+ /// and compares it. Every later program runs with the header flag set.
+-fn ensure_header() {
++pub(super) fn ensure_header() {
+     let r = HEADER.get_or_init(|| {
+         let mut p = Prog::default();
+         p.i(9).s(b"log_file").s(b"@header.log");
+@@ -1301,7 +1301,7 @@
+ // ---------------------------------------------------------------------
+ // Encoding (the inverse of the readers above)
+ 
+-fn enc_lp(p: &mut Prog, lp: &HighsLp) {
++pub(super) fn enc_lp(p: &mut Prog, lp: &HighsLp) {
+     let m = &lp.a_matrix_;
+     let format = match m.format_ {
+         MatrixFormat::Colwise => 1,
+@@ -1337,20 +1337,20 @@
+     p.vi(&integrality);
+ }
+ 
+-fn enc_hessian(p: &mut Prog, h: &HighsHessian) {
++pub(super) fn enc_hessian(p: &mut Prog, h: &HighsHessian) {
+     p.i(h.dim_ as i64).i(if h.format_ == HessianFormat::Triangular { 1 } else { 2 }).vi(&h.start_).vi(&h.index_).vd(&h.value_);
+ }
+ 
+-fn enc_model(p: &mut Prog, m: &HighsModel) {
++pub(super) fn enc_model(p: &mut Prog, m: &HighsModel) {
+     enc_lp(p, &m.lp_);
+     enc_hessian(p, &m.hessian_);
+ }
+ 
+-fn enc_objective(p: &mut Prog, lo: &HighsLinearObjective) {
++pub(super) fn enc_objective(p: &mut Prog, lo: &HighsLinearObjective) {
+     p.d(lo.weight).d(lo.offset).vd(&lo.coefficients).d(lo.abs_tolerance).d(lo.rel_tolerance).i(lo.priority as i64);
+ }
+ 
+-fn enc_basis(p: &mut Prog, b: &HighsBasis) {
++pub(super) fn enc_basis(p: &mut Prog, b: &HighsBasis) {
+     let c: Vec<i64> = b.col_status.iter().map(|&s| s as i64).collect();
+     let r: Vec<i64> = b.row_status.iter().map(|&s| s as i64).collect();
+     p.i(b.valid as i64)
+@@ -1364,16 +1364,16 @@
+         .vi(&r);
+ }
+ 
+-fn enc_solution(p: &mut Prog, s: &HighsSolution) {
++pub(super) fn enc_solution(p: &mut Prog, s: &HighsSolution) {
+     p.i(s.value_valid as i64).i(s.dual_valid as i64).vd(&s.col_value).vd(&s.col_dual).vd(&s.row_value).vd(&s.row_dual);
+ }
+ 
+-fn enc_arr_i(p: &mut Prog, a: &Option<Vec<HighsInt>>) {
++pub(super) fn enc_arr_i(p: &mut Prog, a: &Option<Vec<HighsInt>>) {
+     p.i(a.is_some() as i64);
+     p.vi(a.as_deref().unwrap_or(&[]));
+ }
+ 
+-fn enc_arr_d(p: &mut Prog, a: &Option<Vec<f64>>) {
++pub(super) fn enc_arr_d(p: &mut Prog, a: &Option<Vec<f64>>) {
+     p.i(a.is_some() as i64);
+     p.vd(a.as_deref().unwrap_or(&[]));
+ }
+@@ -1385,7 +1385,7 @@
+     /// Accepted operations by code.
+     static OPS: RefCell<[u64; 72]> = const { RefCell::new([0; 72]) };
+     /// Rejected operations by code and first note.
+-    static REJECTIONS: RefCell<BTreeMap<String, u64>> = const { RefCell::new(BTreeMap::new()) };
++    pub(super) static REJECTIONS: RefCell<BTreeMap<String, u64>> = const { RefCell::new(BTreeMap::new()) };
+     /// Statuses returned, by operation code and status.
+     static STATUSES: RefCell<BTreeMap<(i64, i64), u64>> = const { RefCell::new(BTreeMap::new()) };
+     static SILENT_PANIC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+@@ -1409,9 +1409,9 @@
+ 
+ /// The generator: the program so far, and a shadow run of it in the port
+ /// in a directory of its own.
+-struct G8 {
++pub(super) struct G8 {
+     shadow: Interp,
+-    gen_dir: String,
++    pub(super) gen_dir: String,
+     p: Prog,
+     ops: Vec<Prog>,
+     /// Files (relative names) that Highs wrote as models in the shadow and
+@@ -1430,7 +1430,7 @@
+ }
+ 
+ impl G8 {
+-    fn new() -> Self {
++    pub(super) fn new() -> Self {
+         let gen_dir = new_dir("gen");
+         G8 { shadow: Interp::new(&gen_dir), gen_dir, p: Prog::default(), ops: Vec::new(), model_files: BTreeSet::new() }
+     }
+@@ -1441,7 +1441,7 @@
+ 
+     /// The program and its directory (the shadow's, emptied), for
+     /// `check_prog_in`.
+-    fn finish(mut self) -> (Prog, String) {
++    pub(super) fn finish(mut self) -> (Prog, String) {
+         self.shadow.h = None;
+         take_files(&self.gen_dir);
+         let dir = std::mem::take(&mut self.gen_dir);
+@@ -1542,7 +1542,7 @@
+         true
+     }
+ 
+-    fn op(&mut self, f: impl FnOnce(&mut Prog)) -> bool {
++    pub(super) fn op(&mut self, f: impl FnOnce(&mut Prog)) -> bool {
+         let mut one = Prog::default();
+         f(&mut one);
+         self.try_op(one)
+@@ -2878,7 +2878,7 @@
+     }
+ }
+ 
+-fn report_gen(t: &Tally, what: &str) {
++pub(super) fn report_gen(t: &Tally, what: &str) {
+     t.report(what);
+     report_volume();
+     OPS.with(|c| {
+@@ -3215,7 +3215,7 @@
+ // warning returns of the stage 8b code.
+ 
+ /// A small LP: 3 columns, 2 rows, with names.
+-fn small_lp(names: bool) -> HighsLp {
++pub(super) fn small_lp(names: bool) -> HighsLp {
+     let mut lp = HighsLp::new();
+     lp.num_col_ = 3;
+     lp.num_row_ = 2;
+@@ -3235,11 +3235,11 @@
+     lp
+ }
+ 
+-fn small_model(names: bool) -> HighsModel {
++pub(super) fn small_model(names: bool) -> HighsModel {
+     HighsModel { lp_: small_lp(names), hessian_: HighsHessian::new() }
+ }
+ 
+-fn diag_hessian(dim: usize) -> HighsHessian {
++pub(super) fn diag_hessian(dim: usize) -> HighsHessian {
+     let mut h = HighsHessian::new();
+     h.dim_ = dim as HighsInt;
+     h.start_ = (0..=dim as HighsInt).collect();
+--- a/crates/highs-oracle/tests/phase8_mods/highs_object_mutant_edges.rs	1969-12-31 21:00:00.000000000 -0300
++++ b/crates/highs-oracle/tests/phase8_mods/highs_object_mutant_edges.rs	2026-12-08 13:02:05.153442897 -0300
+@@ -0,0 +1,353 @@
++//! Stage 8b mutation check: edge programs for the `Highs` object that the
++//! generator of `highs_object.rs` does not draw (see `tools/mutants.py`,
++//! P8-M90 on). Each program is built on the port's shadow as the other
++//! edges are; some operations are also checked for being kept or rejected:
++//! a port-only note (`cxx::ub`) must reject exactly the operations where the
++//! original reads or writes out of range, and must not reject any other.
++
++use super::highs_object::{
++    check_prog_in, diag_hessian, enc_arr_d, enc_arr_i, enc_basis, enc_model, enc_objective, enc_solution, ensure_header, report_gen,
++    small_model, G8, REJECTIONS,
++};
++use highs_oracle::ffi5::Prog;
++use highs_oracle::Tally;
++use highs_rust::lp_data::hconst::{HighsBasisStatus, MatrixFormat};
++use highs_rust::lp_data::hstruct::{HighsBasis, HighsLinearObjective, HighsSolution};
++use highs_rust::model::highs_hessian::HighsHessian;
++use highs_rust::model::highs_model::HighsModel;
++
++/// Rejections so far whose reason contains `note`.
++fn rejections(note: &str) -> u64 {
++    REJECTIONS.with(|c| c.borrow().iter().filter(|(k, _)| k.contains(note)).map(|(_, v)| *v).sum())
++}
++
++/// The operation must be rejected, for the port-only note `note`.
++fn rejected(g8: &mut G8, what: &str, note: &str, f: impl FnOnce(&mut Prog)) {
++    let before = rejections(note);
++    assert!(!g8.op(f), "{what}: the operation must be rejected (note \"{note}\")");
++    assert_eq!(rejections(note), before + 1, "{what}: rejected for another reason than \"{note}\"");
++}
++
++/// The operation must be kept (the original defines it).
++fn kept(g8: &mut G8, what: &str, f: impl FnOnce(&mut Prog)) {
++    assert!(g8.op(f), "{what}: the operation must be kept");
++}
++
++fn pass_model(g8: &mut G8, what: &str, m: &HighsModel) {
++    kept(g8, what, |p| {
++        p.i(26);
++        enc_model(p, m);
++    });
++}
++
++/// `n` columns without rows, costs 1, bounds [0, 1].
++fn no_row_model(n: usize) -> HighsModel {
++    let mut m = small_model(false);
++    m.lp_.num_col_ = n as _;
++    m.lp_.num_row_ = 0;
++    m.lp_.col_cost_ = vec![1.0; n];
++    m.lp_.col_lower_ = vec![0.0; n];
++    m.lp_.col_upper_ = vec![1.0; n];
++    m.lp_.row_lower_.clear();
++    m.lp_.row_upper_.clear();
++    m.lp_.a_matrix_.start_ = vec![0; n + 1];
++    m.lp_.a_matrix_.index_.clear();
++    m.lp_.a_matrix_.value_.clear();
++    m.lp_.set_matrix_dimensions();
++    m
++}
++
++fn programs() -> Vec<(&'static str, Prog, String)> {
++    let mut out = Vec::new();
++    let mut add = |name: &'static str, f: &dyn Fn(&mut G8)| {
++        let mut g8 = G8::new();
++        f(&mut g8);
++        let (p, dir) = g8.finish();
++        out.push((name, p, dir));
++    };
++
++    // P8-M120: an asymmetric oracle with a NaN on the diagonal, so that the
++    // check finds product errors after the asymmetry (exit_on_first_error
++    // decides whether they are reported).
++    add("Hessian oracle check past the first error", &|g8| {
++        pass_model(g8, "model", &small_model(true));
++        let qa: Vec<f64> = vec![2.0, 0.5, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, f64::NAN];
++        kept(g8, "oracle", |p| {
++            p.i(32).i(3).i(1).i(3).vd(&qa);
++        });
++        for flag in [0, 1, 0] {
++            kept(g8, "check", |p| {
++                p.i(33).i(flag);
++            });
++        }
++    });
++
++    // P8-M183: every presolve status, including those without a string.
++    add("presolve status strings", &|g8| {
++        for v in -1..=11 {
++            kept(g8, "string", |p| {
++                p.i(60).i(1).i(v);
++            });
++        }
++    });
++
++    // P8-M154: a primal solution longer than the LP (no rows, so no row
++    // values are computed) is cut to the LP's size by returnFromHighs; a dual
++    // solution longer than the LP (no columns) likewise.
++    add("solutions longer than the LP", &|g8| {
++        pass_model(g8, "no rows", &no_row_model(3));
++        let s = |cv: Vec<f64>, rd: Vec<f64>| HighsSolution { value_valid: true, dual_valid: true, col_value: cv, col_dual: vec![], row_value: vec![], row_dual: rd };
++        for cv in [vec![0.5, 1.0, 0.0, 7.0], vec![0.5, 1.0, 0.0, 7.0, 8.0], vec![0.0, 0.0, 1.0]] {
++            kept(g8, "setSolution", |p| {
++                p.i(47);
++                enc_solution(p, &s(cv.clone(), vec![]));
++            });
++        }
++        let mut m = small_model(false);
++        m.lp_.num_col_ = 0;
++        m.lp_.col_cost_.clear();
++        m.lp_.col_lower_.clear();
++        m.lp_.col_upper_.clear();
++        pass_model(g8, "no columns", &m);
++        kept(g8, "setSolution", |p| {
++            p.i(47);
++            enc_solution(p, &s(vec![], vec![1.0, 2.0, 3.0]));
++        });
++    });
++
++    // P8-M130: clearModelNames leaves the column hash formed for the old
++    // names, so a name passed afterwards reads as a duplicate there, and
++    // getColByName reports it without forming the hash again.
++    add("stale column name hash", &|g8| {
++        pass_model(g8, "model", &small_model(true));
++        for (op, name) in [(54, &b"y"[..]), (55, b"r1")] {
++            kept(g8, "byName", |p| {
++                p.i(op).s(name);
++            });
++        }
++        kept(g8, "clearModelNames", |p| {
++            p.i(71).i(4);
++        });
++        for (op, name) in [(37, &b"x"[..]), (38, b"r0")] {
++            kept(g8, "passName", |p| {
++                p.i(op).i(0).s(name);
++            });
++        }
++        for (op, name) in [(54, &b"x"[..]), (55, b"r0"), (54, b"y"), (54, b"z")] {
++            kept(g8, "byName", |p| {
++                p.i(op).s(name);
++            });
++        }
++    });
++
++    // P8-M185, P8-M187, P8-M188: writeSolution with ranging on, each to a
++    // file of its own (a later write to the same file would hide it).
++    add("ranging on in writeSolution", &|g8| {
++        pass_model(g8, "LP", &small_model(true));
++        kept(g8, "ranging", |p| {
++            p.i(9).s(b"ranging").s(b"on");
++        });
++        for (k, style) in [0, 1, 2, 3, 4, 5, -1].into_iter().enumerate() {
++            let f = format!("@lp{k}.sol");
++            kept(g8, "writeSolution", |p| {
++                p.i(57).s(f.as_bytes()).i(style);
++            });
++        }
++        let mut m = small_model(true);
++        m.hessian_ = diag_hessian(3);
++        pass_model(g8, "QP", &m);
++        for (k, style) in [0, 1, 4].into_iter().enumerate() {
++            let f = format!("@qp{k}.sol");
++            kept(g8, "writeSolution", |p| {
++                p.i(57).s(f.as_bytes()).i(style);
++            });
++        }
++    });
++
++    // P8-M155, P8-M156: the sparse setSolution reads num_entries entries of
++    // index and value, or num_col of value without index: no read past the
++    // ends here, so both must be kept.
++    add("sparse setSolution in its domain", &|g8| {
++        pass_model(g8, "model", &small_model(true));
++        for (num, index, value) in [
++            (0, None, None),
++            (5, None, Some(vec![1.0, 0.5, 0.0])),
++            (4, None, Some(vec![0.0, 1.0, 0.5])),
++        ] {
++            kept(g8, "setSolution(sparse)", |p| {
++                p.i(48).i(num);
++                enc_arr_i(p, &index);
++                enc_arr_d(p, &value);
++            });
++        }
++    });
++
++    // P8-M169 (equivalent): MIP profiling is asked for only with dev logging
++    // on, so an alien basis with the MIP-time analysis bit and no dev logging
++    // is kept.
++    add("alien basis with the MIP-time analysis level", &|g8| {
++        pass_model(g8, "model", &small_model(true));
++        kept(g8, "analysis level", |p| {
++            p.i(7).s(b"highs_analysis_level").i(128);
++        });
++        let b = HighsBasis {
++            valid: false,
++            alien: true,
++            useful: true,
++            was_alien: true,
++            debug_id: -1,
++            debug_update_count: -1,
++            debug_origin_name: b"None".to_vec(),
++            col_status: vec![HighsBasisStatus::Basic, HighsBasisStatus::Lower, HighsBasisStatus::Basic],
++            row_status: vec![HighsBasisStatus::Basic, HighsBasisStatus::Basic],
++        };
++        kept(g8, "setBasis", |p| {
++            p.i(49);
++            enc_basis(p, &b);
++            p.s(b"alien");
++        });
++    });
++
++    // The port-only notes that the generator does not reach: each must
++    // reject its operation (P8-M107, P8-M113, P8-M122, P8-M197, P8-M216,
++    // P8-M217, P8-M218).
++    add("port-only notes", &|g8| {
++        // passModel analyses a row-wise LP as a column-wise one
++        kept(g8, "analysis level", |p| {
++            p.i(7).s(b"highs_analysis_level").i(1);
++        });
++        let mut m = small_model(false);
++        m.lp_.num_col_ = 2;
++        m.lp_.num_row_ = 3;
++        m.lp_.col_cost_ = vec![1.0, 1.0];
++        m.lp_.col_lower_ = vec![0.0, 0.0];
++        m.lp_.col_upper_ = vec![1.0, 1.0];
++        m.lp_.row_lower_ = vec![0.0; 3];
++        m.lp_.row_upper_ = vec![2.0; 3];
++        m.lp_.a_matrix_.format_ = MatrixFormat::Rowwise;
++        m.lp_.a_matrix_.start_ = vec![0, 1, 2, 3];
++        m.lp_.a_matrix_.index_ = vec![0, 1, 0];
++        m.lp_.a_matrix_.value_ = vec![1.0, 1.0, 1.0];
++        m.lp_.a_matrix_.num_col_ = 2;
++        m.lp_.a_matrix_.num_row_ = 3;
++        rejected(g8, "row-wise LP analysed", "passModel analyses an LP", |p| {
++            p.i(26);
++            enc_model(p, &m);
++        });
++        // analyseMatrixSparsity on an LP without rows
++        rejected(g8, "LP without rows analysed", "analyseMatrixSparsity reads catK[-1]", |p| {
++            p.i(26);
++            enc_model(p, &no_row_model(2));
++        });
++        kept(g8, "analysis level", |p| {
++            p.i(7).s(b"highs_analysis_level").i(0);
++        });
++        // raw passModel with a cost vector shorter than num_col
++        rejected(g8, "short costs", "passModel reads past the end of costs", |p| {
++            p.i(29).i(3).i(0).i(0).i(1).i(1).d(0.0);
++            enc_arr_d(p, &Some(vec![1.0, 2.0]));
++            enc_arr_d(p, &Some(vec![0.0; 3]));
++            enc_arr_d(p, &Some(vec![1.0; 3]));
++            enc_arr_d(p, &Some(vec![]));
++            enc_arr_d(p, &Some(vec![]));
++            enc_arr_i(p, &Some(vec![]));
++            enc_arr_i(p, &Some(vec![]));
++            enc_arr_d(p, &Some(vec![]));
++            enc_arr_i(p, &None);
++        });
++        pass_model(g8, "model", &small_model(true));
++        // passLinearObjectives with fewer objectives than counted
++        let lo = HighsLinearObjective { coefficients: vec![1.0; 3], ..Default::default() };
++        rejected(g8, "short objectives", "passLinearObjectives reads past the end", |p| {
++            p.i(34).i(2).i(1).i(1);
++            enc_objective(p, &lo);
++        });
++        // matrixImage of a row-wise matrix
++        kept(g8, "row-wise", |p| {
++            p.i(71).i(1).i(2);
++        });
++        rejected(g8, "row-wise picture", "writeMatrixPicToFile reads outside", |p| {
++            p.i(41).s(b"@m").s(b"");
++        });
++        // writeLocalModel to MPS of a QP whose last column has no cost, no
++        // entries and an empty Hessian column (passModel would complete the
++        // diagonal): noCostZeroColumn reads q_value[num_nz]
++        let mut m = small_model(false);
++        m.lp_.num_col_ = 2;
++        m.lp_.num_row_ = 1;
++        m.lp_.col_cost_ = vec![1.0, 0.0];
++        m.lp_.col_lower_ = vec![0.0, 0.0];
++        m.lp_.col_upper_ = vec![1.0, 1.0];
++        m.lp_.row_lower_ = vec![0.0];
++        m.lp_.row_upper_ = vec![1.0];
++        m.lp_.a_matrix_.start_ = vec![0, 1, 1];
++        m.lp_.a_matrix_.index_ = vec![0];
++        m.lp_.a_matrix_.value_ = vec![1.0];
++        m.lp_.set_matrix_dimensions();
++        let mut h = HighsHessian::new();
++        h.dim_ = 2;
++        h.start_ = vec![0, 1, 1];
++        h.index_ = vec![0];
++        h.value_ = vec![2.0];
++        m.hessian_ = h;
++        rejected(g8, "MPS of the QP", "H24: writeMps reads past the Hessian", |p| {
++            p.i(45);
++            enc_model(p, &m);
++            p.s(b"@q.mps");
++        });
++        // A log file closed while readOptions still reports to it: the
++        // options file switches the log file, then has an error line
++        kept(g8, "log file", |p| {
++            p.i(9).s(b"log_file").s(b"@a.log");
++        });
++        let text = format!("log_file = {}/b.log\nnonsense\n", g8.gen_dir);
++        kept(g8, "options file", |p| {
++            p.i(69).s(b"@x.set").s(text.as_bytes());
++        });
++        rejected(g8, "report to a closed log file", "a log stream that fclose has closed", |p| {
++            p.i(11).s(b"@x.set");
++        });
++    });
++
++    // P8-M236, P8-M238: a model name longer than eight bytes, and the
++    // objective offset of a model with a negative offset.
++    add("model name and objective offset", &|g8| {
++        let mut m = small_model(true);
++        m.lp_.offset_ = -2.5;
++        pass_model(g8, "model", &m);
++        kept(g8, "passModelName", |p| {
++            p.i(39).s(b"a_model_name_of_24_bytes");
++        });
++        for kind in [9, 10] {
++            kept(g8, "getters", |p| {
++                p.i(51).i(kind);
++            });
++        }
++    });
++
++    // P8-M214 (equivalent): options file lines with a NUL byte, in error
++    // messages that print them with %s.
++    add("options file lines with NUL", &|g8| {
++        for (k, text) in [&b"ab\0cd\n"[..], b"presolve = o\0ff\n", b"time_limit = 1\0x\n"].into_iter().enumerate() {
++            let f = format!("@n{k}.set");
++            kept(g8, "write", |p| {
++                p.i(69).s(f.as_bytes()).s(text);
++            });
++            kept(g8, "readOptions", |p| {
++                p.i(11).s(f.as_bytes());
++            });
++        }
++    });
++    out
++}
++
++#[test]
++fn highs_object_mutant_edges_match() {
++    ensure_header();
++    let mut t = Tally::default();
++    for (case, (name, p, dir)) in programs().into_iter().enumerate() {
++        check_prog_in(name, case as u64, &p, dir);
++        t.cases += 1;
++    }
++    report_gen(&t, "Highs object mutant edges");
++}

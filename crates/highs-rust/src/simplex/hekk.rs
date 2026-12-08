@@ -135,6 +135,11 @@ pub struct HEkk {
     /// indeterminate values in their members without initialisers, as nested
     /// solvers do.
     pub solve_frame_indeterminate_: bool,
+    /// Port only (stage 8e): `clearRayRecords` has run. The ray records'
+    /// `index` and `sign` have no initialisers in the original, and the
+    /// constructor does not clear them: `Highs::getDualRaySparse` reads
+    /// them first on an object that never had a model.
+    pub ray_records_set_: bool,
 }
 
 /// Port only (H47): the solver members without initialisers that the
@@ -235,6 +240,7 @@ impl Default for HEkk {
             analysis_indeterminate_: 0,
             nla_lp_incumbent_: false,
             solve_frame_indeterminate_: false,
+            ray_records_set_: false,
         }
     }
 }
@@ -330,6 +336,7 @@ impl HEkk {
     pub fn clear_ray_records(&mut self) {
         self.dual_ray_record_.clear();
         self.primal_ray_record_.clear();
+        self.ray_records_set_ = true;
     }
 
     /// `clearEkkPointers()`.
@@ -2665,8 +2672,11 @@ impl HEkk {
         row_ep.setup(solver_num_row);
         let a_start = &lp.a_matrix_.start_;
         let a_value = &lp.a_matrix_.value_;
-        let ftran = |v: &mut HVector, d: f64| self.simplex_nla_.ftran(&self.lp_, &self.basis_.basic_index_, v, d, None);
-        let btran = |v: &mut HVector, d: f64| self.simplex_nla_.btran(&self.lp_, &self.basis_.basic_index_, v, d, None);
+        // The NLA's LP: the incumbent passed by Highs::getKappa after
+        // solveLpSimplex or setNlaPointersForLpAndScale (nla_lp_incumbent_)
+        let nla_lp: &HighsLp = if self.nla_lp_incumbent_ { lp } else { &self.lp_ };
+        let ftran = |v: &mut HVector, d: f64| self.simplex_nla_.ftran(nla_lp, &self.basis_.basic_index_, v, d, None);
+        let btran = |v: &mut HVector, d: f64| self.simplex_nla_.btran(nla_lp, &self.basis_.basic_index_, v, d, None);
         let mut exact_norm_binv = 0.0;
         if exact {
             for r_n in 0..solver_num_row {

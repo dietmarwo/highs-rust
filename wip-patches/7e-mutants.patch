@@ -1,0 +1,149 @@
+--- a/tools/mutants.py	2026-12-08 01:50:30.000000000 -0300
++++ b/tools/mutants.py	2026-12-08 06:36:05.394840834 -0300
+@@ -832,6 +832,91 @@
+     ('P7-M282 nth_element: insertion sort from four', 'cxx/algo.rs', '    while last - first > 3 {', '    while last - first > 4 {', 'hekk_solve', 'killed', 'phase7'),
+     ('P7-M283 solve: no primal simplex for unbounded-or-infeasible', 'simplex/hekk.rs', '            if self.model_status_ == HighsModelStatus::UnboundedOrInfeasible && !self.opt().allow_unbounded_or_infeasible {', '            if false {', 'hekk_solve', 'killed', 'phase7'),
+     ('P7-M284 PAMI chain of two as one update', 'simplex/hekk.rs', '            if columns.len() == 1 {', '            if columns.len() <= 2 {', 'hekk_solve', 'killed', 'phase7'),
++    # Stage 7e: the primal simplex (hekk_primal.rs), the dual's call into the primal cleanup
++    # and HEkk::solve's primal branch.
++    ('P7-M285 primal solve: phase 2 forced by the unsquared infeasibility', 'simplex/hekk_primal.rs', 'self.ekk.info_.max_primal_infeasibility * self.ekk.info_.max_primal_infeasibility < primal_feasibility_tolerance_option', 'self.ekk.info_.max_primal_infeasibility < primal_feasibility_tolerance_option', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M286 primal solve: bound perturbation multiplier ignored', 'simplex/hekk_primal.rs', 'if perturb_bounds && self.ekk.info_.primal_simplex_bound_perturbation_multiplier != 0.0 {', 'if perturb_bounds {', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M287 primal solve: phase 1 only from two infeasibilities', 'simplex/hekk_primal.rs', 'self.solve_phase = if num_primal_infeasibility > 0 { K_SOLVE_PHASE1 } else { K_SOLVE_PHASE2 };\n        if force_phase2 {', 'self.solve_phase = if num_primal_infeasibility > 1 { K_SOLVE_PHASE1 } else { K_SOLVE_PHASE2 };\n        if force_phase2 {', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M288 primal solve: phase 1 duals not saved when infeasible', 'simplex/hekk_primal.rs', '                    self.ekk.primal_phase1_dual_ = self.ekk.info_.work_dual_.clone();\n', '', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M289 primal solve: dual cleanup with cost perturbation', 'simplex/hekk_primal.rs', '            self.ekk.info_.dual_simplex_cost_perturbation_multiplier = 0.0;\n            let simplex_strategy', '            let simplex_strategy', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M290 primal: Choose edge weights read as steepest edge', 'simplex/hekk_primal.rs', 'if edge_weight_strategy == K_SIMPLEX_EDGE_WEIGHT_STRATEGY_CHOOSE || edge_weight_strategy == K_SIMPLEX_EDGE_WEIGHT_STRATEGY_DEVEX {', 'if edge_weight_strategy == K_SIMPLEX_EDGE_WEIGHT_STRATEGY_DEVEX {', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M291 primal phase 1: optimum with perturbed bounds declared infeasible', 'simplex/hekk_primal.rs', 'if self.ekk.info_.bounds_shifted || self.ekk.info_.bounds_perturbed {\n                    // Remove any bound shifts', 'if self.ekk.info_.bounds_shifted {\n                    // Remove any bound shifts', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M292 primal phase 2: finished despite bound flips', 'simplex/hekk_primal.rs', '            // Primal infeasibilities found in rebuild: phase 1\n            if self.solve_phase == K_SOLVE_PHASE1 {\n                break;\n            }\n            loop {\n                self.iterate();\n                if self.ekk.bailout() {\n                    return;\n                }\n                if self.solve_phase == K_SOLVE_PHASE_ERROR {\n                    return;\n                }\n                if self.rebuild_reason != 0 {\n                    break;\n                }\n            }\n            // Fresh data from rebuild and no flips: possibly done\n            let finished = self.ekk.status_.has_fresh_rebuild && self.num_flip_since_rebuild == 0 && ', '            // Primal infeasibilities found in rebuild: phase 1\n            if self.solve_phase == K_SOLVE_PHASE1 {\n                break;\n            }\n            loop {\n                self.iterate();\n                if self.ekk.bailout() {\n                    return;\n                }\n                if self.solve_phase == K_SOLVE_PHASE_ERROR {\n                    return;\n                }\n                if self.rebuild_reason != 0 {\n                    break;\n                }\n            }\n            // Fresh data from rebuild and no flips: possibly done\n            let finished = self.ekk.status_.has_fresh_rebuild && ', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M293 primal phase 2: unbounded cleanup stays in phase 2', 'simplex/hekk_primal.rs', '                if self.ekk.info_.num_primal_infeasibilities > 0 {\n                    self.solve_phase = K_SOLVE_PHASE1;\n                }', '                if self.ekk.info_.num_primal_infeasibilities > 0 {\n                }', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M294 primal phase 2: no primal ray saved', 'simplex/hekk_primal.rs', '                self.save_primal_ray();\n', '', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M295 primal cleanup: bound perturbation still allowed', 'simplex/hekk_primal.rs', 'self.ekk.info_.allow_bound_perturbation = false;', 'self.ekk.info_.allow_bound_perturbation = true;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M296 primal rebuild: primal correction in phase 1', 'simplex/hekk_primal.rs', 'if self.solve_phase == K_SOLVE_PHASE2 {\n            // (The result is only asserted', 'if self.solve_phase == K_SOLVE_PHASE1 {\n            // (The result is only asserted', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M297 primal rebuild: phase 1 costs kept in phase 2', 'simplex/hekk_primal.rs', '                self.ekk.initialise_cost(SimplexAlgorithm::Primal, self.solve_phase, false);\n                self.solve_phase = K_SOLVE_PHASE2;', '                self.solve_phase = K_SOLVE_PHASE2;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M298 primal rebuild: reported with the reset reason', 'simplex/hekk_primal.rs', 'self.report_rebuild(local_rebuild_reason);', 'self.report_rebuild(self.rebuild_reason);', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M299 primal iterate: phase 1 feasibility rebuild in phase 2 too', 'simplex/hekk_primal.rs', 'if self.ekk.info_.num_primal_infeasibilities == 0 && self.solve_phase == K_SOLVE_PHASE1 {', 'if self.ekk.info_.num_primal_infeasibilities == 0 {', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M300 primal iterate: a pivot in row 0 not assessed', 'simplex/hekk_primal.rs', 'if self.row_out >= 0 {\n            // Unit BTRAN', 'if self.row_out > 0 {\n            // Unit BTRAN', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M301 primal CHUZC: free columns by their signed dual', 'simplex/hekk_primal.rs', 'let dual_infeasibility = work_dual[c].abs();', 'let dual_infeasibility = neg_i8_times(nonbasic_move[c], work_dual[c]);', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M302 primal CHUZC: ties take the last column', 'simplex/hekk_primal.rs', 'dual_infeasibility * dual_infeasibility > best_measure * edge_weight[c] {\n                    variable_in = i_col;', 'dual_infeasibility * dual_infeasibility >= best_measure * edge_weight[c] {\n                    variable_in = i_col;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M303 primal CHUZC: taboo entering variables not suppressed', 'simplex/hekk_primal.rs', 'self.ekk.apply_taboo_variable_in(&mut work_dual, 0.0);', 'let _ = &mut work_dual;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M304 primal FTRAN: updated dual kept for the entering variable', 'simplex/hekk_primal.rs', '        self.ekk.info_.work_dual_[vi] = computed_theta_dual;\n', '', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M305 primal FTRAN: small entering dual still counted infeasible', 'simplex/hekk_primal.rs', '        if theta_dual_small {\n            self.ekk.info_.num_dual_infeasibilities -= 1;\n        }\n', '', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M306 primal phase 1 CHUZR: feasibility step with the tolerance added', 'simplex/hekk_primal.rs', 'let d_feas_theta = (base_value[r] - base_upper[r] - pft) / d_alpha;', 'let d_feas_theta = (base_value[r] - base_upper[r] + pft) / d_alpha;', 'hekk_solve', 'killed', 'phase7'),
++    # P7-M307 makes a solve hang (killed by the runner's timeout; memory stays flat).
++    ('P7-M307 primal phase 1 CHUZR: feasible-at-lower leaves at its upper bound', 'simplex/hekk_primal.rs', 'self.ph1_sorter_t.push((d_feas_theta, i_row - num_row));', 'self.ph1_sorter_t.push((d_feas_theta, i_row));', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M308 primal phase 1 CHUZR: signed gradient', 'simplex/hekk_primal.rs', 'let mut d_gradient = self.theta_dual.abs();', 'let mut d_gradient = self.theta_dual;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M309 primal phase 1 CHUZR: row 0 leaves downwards', 'simplex/hekk_primal.rs', 'self.move_out = if index >= 0 { 1 } else { -1 };', 'self.move_out = if index > 0 { 1 } else { -1 };', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M310 primal CHUZR: relaxed space below the lower bound tightened', 'simplex/hekk_primal.rs', 'relax_space = base_value[r] - base_lower[r] + pft;', 'relax_space = base_value[r] - base_lower[r] - pft;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M311 primal CHUZR: ties take the last row', 'simplex/hekk_primal.rs', 'if tight_space < relax_theta * alpha && best_alpha < alpha {', 'if tight_space < relax_theta * alpha && best_alpha <= alpha {', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M312 primal phase 2 leaving direction reversed', 'simplex/hekk_primal.rs', 'self.move_out = if self.alpha_col * self.move_in as f64 > 0.0 { -1 } else { 1 };', 'self.move_out = if self.alpha_col * self.move_in as f64 > 0.0 { 1 } else { -1 };', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M313 primal bound flip without the tolerance', 'simplex/hekk_primal.rs', 'if self.value_in > upper_in + self.primal_feasibility_tolerance {', 'if self.value_in > upper_in {', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M314 primal pivot check relative to the larger pivot', 'simplex/hekk_primal.rs', 'let min_abs_alpha = min(abs_alpha_from_col, abs_alpha_from_row);', 'let min_abs_alpha = max(abs_alpha_from_col, abs_alpha_from_row);', 'hekk_solve', 'killed', 'phase7'),
++    # P7-M315 makes a solve hang (killed by the runner's timeout; memory stays flat).
++    ('P7-M315 primal flip: nonbasic move kept', 'simplex/hekk_primal.rs', 'self.ekk.basis_.nonbasic_move_[vi] = -self.move_in as i8;', 'self.ekk.basis_.nonbasic_move_[vi] = self.move_in as i8;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M316 primal update: phase 1 without the dual feasibility change', 'simplex/hekk_primal.rs', '            self.basic_feasibility_change_update_dual();\n', '', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M317 primal update: Devex reset at the allowed count', 'simplex/hekk_primal.rs', 'self.num_bad_devex_weight_ > K_ALLOWED_NUM_BAD_DEVEX_WEIGHT', 'self.num_bad_devex_weight_ >= K_ALLOWED_NUM_BAD_DEVEX_WEIGHT', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M318 primal update: update limit exceeded, not reached', 'simplex/hekk_primal.rs', 'if self.ekk.info_.update_count >= self.ekk.info_.update_limit {', 'if self.ekk.info_.update_count > self.ekk.info_.update_limit {', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M319 primal update: entering free column stays in the set', 'simplex/hekk_primal.rs', '        self.remove_nonbasic_free_column();\n', '', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M320 primal update: DSE weights not updated', 'simplex/hekk_primal.rs', '            self.ekk.dev_debug_dual_steepest_edge_weights("before update");\n            self.update_dual_steepest_edge_weights();\n', '            self.ekk.dev_debug_dual_steepest_edge_weights("before update");\n', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M321 primal update: no steepest edge check before the update', 'simplex/hekk_primal.rs', '            self.debug_primal_steepest_edge_weights_message("before update");\n', '', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M322 primal dual update: logicals updated with the wrong sign', 'simplex/hekk_primal.rs', 'work_dual[i_col] -= self.theta_dual * self.row_ep.array[u(i_row)];', 'work_dual[i_col] += self.theta_dual * self.row_ep.array[u(i_row)];', 'hekk_solve', 'killed', 'phase7'),
++    # Unreached: P7-M323 changes only the simplex timer's clocks, which run only with the solver
++    # time analysis bit (8) of highs_analysis_level; the gate never sets it, because those reports
++    # print wall-clock times.
++    ('P7-M323 primal dual update: timer left running', 'simplex/hekk_primal.rs', '        self.timer_stop(UPDATE_DUAL_CLOCK);\n', '', 'hekk_solve', 'equivalent', 'phase7'),
++    ('P7-M324 primal phase 1 costs: no random perturbation', 'simplex/hekk_primal.rs', 'cost *= 1.0 + base * info.num_tot_random_value_[i_row];', 'cost *= 1.0 + base;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M325 primal phase 1 update: first logical cost change missed', 'simplex/hekk_primal.rs', 'if i_col >= num_col {\n                    info.work_dual_[c] += delta_cost;', 'if i_col > num_col {\n                    info.work_dual_[c] += delta_cost;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M326 primal entering infeasible in phase 1: dual changed the wrong way', 'simplex/hekk_primal.rs', 'info.work_dual_[vi] += cost;', 'info.work_dual_[vi] -= cost;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M327 primal entering infeasible in phase 1: random value of the variable', 'simplex/hekk_primal.rs', 'cost *= 1.0 + base * info.num_tot_random_value_[u(self.row_out)];', 'cost *= 1.0 + base * info.num_tot_random_value_[vi];', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M328 primal phase 2 update: shifted upper bound not copied to the basic bound', 'simplex/hekk_primal.rs', '                    self.ekk.info_.base_upper_[r] = self.ekk.info_.work_upper_[c];\n                    self.ekk.info_.work_upper_shift_[c] += bound_shift;\n                } else {', '                    self.ekk.info_.work_upper_shift_[c] += bound_shift;\n                } else {', 'hekk_solve', 'killed', 'phase7'),
++    # Unreached: P7-M329 needs a phase-2 rebuild that finds a basic value outside its bounds after
++    # the primal cleanup has forbidden bound perturbation. Values recomputed in that rebuild equal
++    # those of the cleanup (no drift past the tolerance): a probe found none in 8192 cleanups of
++    # unbounded LPs (7294 after basis updates) nor in 120,000 solves with tolerance 1e-10.
++    ('P7-M329 primal correction: shifts made when perturbation is not allowed', 'simplex/hekk_primal.rs', 'if self.ekk.info_.allow_bound_perturbation {\n                    let i_col', 'if true {\n                    let i_col', 'hekk_solve', 'equivalent', 'phase7'),
++    ('P7-M330 primal feasibility change: structural duals added', 'simplex/hekk_primal.rs', 'self.ekk.info_.work_dual_[i_col] -= self.row_basic_feasibility_change.array[i_col];', 'self.ekk.info_.work_dual_[i_col] += self.row_basic_feasibility_change.array[i_col];', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M331 primal feasibility change: basic components of PRICE kept', 'simplex/hekk_primal.rs', '                self.row_basic_feasibility_change.array[i_col] *= self.ekk.basis_.nonbasic_flag_[i_col] as f64;\n', '', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M332 primal Devex: reference set of the basic variables', 'simplex/hekk_primal.rs', 'self.devex_index_[i_col] = nonbasic_flag * nonbasic_flag;', 'self.devex_index_[i_col] = 1 - nonbasic_flag * nonbasic_flag;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M333 primal Devex: bad weight without the factor', 'simplex/hekk_primal.rs', 'K_BAD_DEVEX_WEIGHT_FACTOR * d_pivot_weight', 'd_pivot_weight', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M334 primal Devex: logical weights at structural indices', 'simplex/hekk_primal.rs', 'let i_col = i_row + u(self.num_col);\n            let alpha = self.row_ep.array[i_row];', 'let i_col = i_row;\n            let alpha = self.row_ep.array[i_row];', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M335 primal SE: weights computed for basic variables', 'simplex/hekk_primal.rs', 'if self.ekk.basis_.nonbasic_flag_[u(i_var)] != 0 {\n                    self.edge_weight_[u(i_var)] = self.compute_primal_steepest_edge_weight', 'if self.ekk.basis_.nonbasic_flag_[u(i_var)] == 0 {\n                    self.edge_weight_[u(i_var)] = self.compute_primal_steepest_edge_weight', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M336 primal SE: weight without the unit', 'simplex/hekk_primal.rs', '1.0 + local_col_aq.norm2()', 'local_col_aq.norm2()', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M337 primal SE: update cross term sign', 'simplex/hekk_primal.rs', '- 2.0 * lambda * mu_aj;', '+ 2.0 * lambda * mu_aj;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M338 primal SE: leaving weight over the pivot once', 'simplex/hekk_primal.rs', '(1.0 + col_aq_squared_2norm) / (self.alpha_col * self.alpha_col);', '(1.0 + col_aq_squared_2norm) / self.alpha_col.abs();', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M339 primal SE check: no check for small LPs', 'simplex/hekk_primal.rs', 'num_check_weight = std::cmp::max(1, std::cmp::min(10, self.num_tot / 10));', 'num_check_weight = std::cmp::min(10, self.num_tot / 10);', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M340 primal SE check: last variable never drawn', 'simplex/hekk_primal.rs', 'i_var = self.random_.integer_sup(self.num_tot);', 'i_var = self.random_.integer_sup(self.num_tot - 1);', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M341 primal DSE update: kai sign', 'simplex/hekk_primal.rs', 'let kai = -2.0 / pivot_in_scaled_space;', 'let kai = 2.0 / pivot_in_scaled_space;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M342 primal analysis: dual step as the primal step', 'simplex/hekk_primal.rs', 'a.primal_step = self.theta_primal;', 'a.primal_step = self.theta_dual;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M343 primal H47: nested solver notes no unset members', 'simplex/hekk_primal.rs', 'self.ekk.analysis_indeterminate_ = if self.nested { h47::PRIMAL & !self.set } else { 0 };', 'self.ekk.analysis_indeterminate_ = 0;', 'hekk_solve', 'killed', 'phase7'),
++    # P7-M344 makes a solve hang (killed by the runner's timeout; memory stays flat).
++    ('P7-M344 primal free set: one infinite bound suffices', 'simplex/hekk_primal.rs', '                && self.ekk.info_.work_upper_[c] >= K_HIGHS_INF;', ';', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M345 primal free set: removal of entering bounded columns', 'simplex/hekk_primal.rs', 'self.ekk.basis_.nonbasic_move_[u(self.variable_in)] == 0;', 'self.ekk.basis_.nonbasic_move_[u(self.variable_in)] != 0;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M346 primal perturbed equation: fixed row value without the sign', 'simplex/hekk_primal.rs', '(-lp.row_upper_[r], -lp.row_lower_[r])', '(lp.row_lower_[r], lp.row_upper_[r])', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M347 primal shift: feasibility without the unit', 'simplex/hekk_primal.rs', 'let feasibility = (1.0 + random_value) * pft;', 'let feasibility = random_value * pft;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M348 primal ray: sign of the move', 'simplex/hekk_primal.rs', 'self.ekk.primal_ray_record_.sign = -self.move_in;', 'self.ekk.primal_ray_record_.sign = self.move_in;', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M349 primal debug: free set checked at initialisation', 'simplex/hekk_primal.rs', '        if initialise {\n            return return_status;\n        }\n        return_status = self.ekk.debug_nonbasic_free_column_set', '        return_status = self.ekk.debug_nonbasic_free_column_set', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M350 dual cleanup: primal with bound perturbation', 'simplex/hekk_dual.rs', '                self.ekk.info_.primal_simplex_bound_perturbation_multiplier = 0.0;\n', '', 'hekk_solve', 'killed', 'phase7'),
++    # P7-M351 is equivalent: the dual calls the primal only from kSolvePhaseOptimalCleanup
++    # (kSolvePhasePrimalInfeasibleCleanup is never set, upstream too), after CHUZR found no infeasible
++    # row following a fresh rebuild, so num_primal_infeasibilities is 0; then force_phase2 changes
++    # neither the phase nor near_optimal (primal_feasible_with_unperturbed_bounds is already true).
++    ('P7-M351 dual cleanup: primal without forced phase 2', 'simplex/hekk_dual.rs', 'crate::simplex::hekk_primal::HEkkPrimal::new(self.ekk).solve(true);', 'crate::simplex::hekk_primal::HEkkPrimal::new(self.ekk).solve(false);', 'hekk_solve', 'equivalent', 'phase7'),
++    ('P7-M352 dual cleanup: level limit reached one early', 'simplex/hekk_dual.rs', 'if self.ekk.dual_simplex_cleanup_level_ > max_dual_simplex_cleanup_level {', 'if self.ekk.dual_simplex_cleanup_level_ >= max_dual_simplex_cleanup_level {', 'hekk_solve', 'killed', 'phase7'),
++    ('P7-M353 solve: primal strategy ignores force_phase2', 'simplex/hekk.rs', 'let call_status = HEkkPrimal::new(self).solve(force_phase2);', 'let call_status = HEkkPrimal::new(self).solve(false);', 'hekk_solve', 'killed', 'phase7'),
+     ("E4 getline also strips a trailing CR", "io/hmps_ff.rs",
+      "                strline.extend_from_slice(&self.data[self.pos..self.pos + p]);\n                self.pos += p + 1;\n                true",
+      "                strline.extend_from_slice(&self.data[self.pos..self.pos + p]);\n                if strline.last() == Some(&b'\\r') {\n                    strline.pop();\n                }\n                self.pos += p + 1;\n                true",
+--- a/crates/highs-oracle/tests/phase7.rs	2026-12-08 05:17:09.621983500 -0300
++++ b/crates/highs-oracle/tests/phase7.rs	2026-12-08 06:35:50.268136184 -0300
+@@ -5456,3 +5456,52 @@
+ }
+ 
+ 
++
++/// Primal simplex states that the gate's programs reach too rarely, found
++/// for the mutation check of stage 7e.
++#[test]
++fn hekk_solve_primal_mutant_edges_match() {
++    let mut t = Tally::default();
++    let log = Rc::new(RefCell::new(Vec::new()));
++    let opt = rust_options(&log, 0);
++    let mut case = 0;
++    let inf = f64::INFINITY;
++    // Found by search: a forced phase 2 on an infeasible LP shifts bounds;
++    // after the primal's cleanup the infeasibility is large, so the dual
++    // that cleans up is not near-optimal and would perturb costs (with
++    // Devex dual weights the nested dual sets all the members it reports).
++    let infeasible_cleanup = lp_of(&[vec![0.5, 0.0, 0.0], vec![0.0, 0.0, -1.0]], &[2.0, 1.0, 0.0], &[-2.0, -2.0, 1.0], &[4.0, 4.0, 1.0], &[99.0, -inf], &[99.0, 0.0]);
++    for edge in [-1, 0, 2] {
++        let mut e = Edge::new(&opt);
++        e.option(0, 4);
++        e.option(1, 1);
++        e.option(32, edge);
++        e.option(8, 1000);
++        e.load(&infeasible_cleanup);
++        e.solve(true, 0);
++        e.check(&mut t, case, 2);
++        case += 1;
++    }
++    // A basis whose entering dual is a dual infeasibility when computed
++    // from scratch in rebuild (-3.0000000006413785e-7) but not when computed
++    // from the FTRANed column (-2.9999999995311555e-7): with a dual
++    // feasibility tolerance of 3e-7 between them, useVariableIn rejects it
++    // right after rebuild, and the count of dual infeasibilities that
++    // rebuild made is decremented. The solve then ends optimal at once.
++    let small_dual = lp_of(&[vec![0.3, 0.7, 0.1], vec![0.9, 0.2, 0.6]], &[1.0, 1.0, 0.543859349122807], &[0.0; 3], &[10.0; 3], &[1.0, 1.0], &[1.0, 1.0]);
++    for edge in [-1, 0, 2] {
++        let mut e = Edge::new(&opt);
++        e.option(0, 4);
++        e.option(32, edge);
++        e.option_d(5, 3e-7);
++        e.option_d(11, 0.0);
++        e.load(&small_dual);
++        e.op(|one| {
++            one.i(3).i(1).vi(&[1, 1, 0]).vi(&[0, 0]);
++        });
++        e.solve(false, 0);
++        e.check(&mut t, case, 2);
++        case += 1;
++    }
++    report(&t, "HEkk primal mutant edges");
++}

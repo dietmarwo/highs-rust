@@ -444,8 +444,34 @@ impl HighsLp {
 
     /// The value of `std::move(*this)` and the moved-from state it leaves:
     /// vectors, strings and maps empty, scalars kept (libstdc++).
+    ///
+    /// A true move: the containers go with their buffers. An emptied vector
+    /// that still has storage keeps it through `moveLp` and back, as in the
+    /// original, and `assessLp` tells such a names vector from one that
+    /// never had storage (H34).
     pub fn move_out(&mut self) -> HighsLp {
-        let moved = self.clone();
+        let moved = std::mem::take(self);
+        self.num_col_ = moved.num_col_;
+        self.num_row_ = moved.num_row_;
+        self.a_matrix_.format_ = moved.a_matrix_.format_;
+        self.a_matrix_.num_col_ = moved.a_matrix_.num_col_;
+        self.a_matrix_.num_row_ = moved.a_matrix_.num_row_;
+        self.sense_ = moved.sense_;
+        self.offset_ = moved.offset_;
+        self.col_name_suffix_ = moved.col_name_suffix_;
+        self.row_name_suffix_ = moved.row_name_suffix_;
+        self.scale_.strategy = moved.scale_.strategy;
+        self.scale_.has_scaling = moved.scale_.has_scaling;
+        self.scale_.num_col = moved.scale_.num_col;
+        self.scale_.num_row = moved.scale_.num_row;
+        self.scale_.cost = moved.scale_.cost;
+        self.is_scaled_ = moved.is_scaled_;
+        self.is_moved_ = moved.is_moved_;
+        self.cost_row_location_ = moved.cost_row_location_;
+        self.has_infinite_cost_ = moved.has_infinite_cost_;
+        self.fme_obj_col_ = moved.fme_obj_col_;
+        // Every container is empty in the moved-from LP, also those whose
+        // default is not (the matrix starts, the name prefixes).
         self.col_cost_ = Vec::new();
         self.col_lower_ = Vec::new();
         self.col_upper_ = Vec::new();

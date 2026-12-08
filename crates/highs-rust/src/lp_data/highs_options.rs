@@ -142,6 +142,25 @@ impl HighsOptions {
         self.log_options.log_dev_level = Some(self.s.log_dev_level.clone());
     }
 
+    /// `operator=(other)`: copies every value and the log options into
+    /// this object, whose log options then point at its own fields (the
+    /// shared cells keep their identity, as the original's members keep
+    /// their addresses).
+    pub fn assign(&mut self, other: &HighsOptions) {
+        let output_flag = self.s.output_flag.clone();
+        let log_to_console = self.s.log_to_console.clone();
+        let log_dev_level = self.s.log_dev_level.clone();
+        self.s = other.s.deep_clone();
+        output_flag.set(other.s.output_flag.get());
+        log_to_console.set(other.s.log_to_console.get());
+        log_dev_level.set(other.s.log_dev_level.get());
+        self.s.output_flag = output_flag;
+        self.s.log_to_console = log_to_console;
+        self.s.log_dev_level = log_dev_level;
+        self.log_options = other.log_options.clone();
+        self.set_log_options();
+    }
+
     /// `records.size()`.
     pub fn num_records(&self) -> usize {
         NUM_OPTIONS

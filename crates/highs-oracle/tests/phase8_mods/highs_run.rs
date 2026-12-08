@@ -173,15 +173,33 @@ pub(super) use crate::harness::report_masks;
 
 /// The dump records with times: `getRunTime`, the three run data times and
 /// `getRunDataValue` of one of them.
-const DUMP_TIME_KEYS: [&str; 5] = ["run_time=", "run_data.presolve_time=", "run_data.solve_time=", "run_data.postsolve_time=", "time_value="];
+const DUMP_TIME_KEYS: [&str; 9] = [
+    "run_time=",
+    "run_data.presolve_time=",
+    "run_data.solve_time=",
+    "run_data.postsolve_time=",
+    "time_value=",
+    // Stage 8e: the IIS information (getIis)
+    "iis.info.sum_simplex_times=",
+    "iis.info.min_simplex_time=",
+    "iis.info.max_simplex_time=",
+    "iis.info.iis_last_disptime=",
+];
+
+/// Stage 8e: the operations that can start the run clock (the rays,
+/// feasibility relaxation, ill-conditioning, getIis, writeIisModel).
+fn is_8e_run_op(line: &[u8]) -> bool {
+    [&b"op=126\n"[..], b"op=128\n", b"op=129\n", b"op=131\n", b"op=132\n", b"op=134\n", b"op=147\n"].contains(&line)
+}
 
 /// Masks the time records of a dump, after the first operation that can
-/// start the run clock (`run`, `presolve`, `postsolve`).
+/// start the run clock (`run`, `presolve`, `postsolve`, and the stage 8e
+/// operations that solve).
 pub(super) fn mask_dump(d: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(d.len());
     let mut active = false;
     for line in d.split_inclusive(|&c| c == b'\n') {
-        if line == b"op=72\n" || line == b"op=73\n" || line == b"op=80\n" {
+        if line == b"op=72\n" || line == b"op=73\n" || line == b"op=80\n" || is_8e_run_op(line) {
             active = true;
         }
         if active {
@@ -193,7 +211,8 @@ pub(super) fn mask_dump(d: &[u8]) -> Vec<u8> {
                     "run_data.presolve_time=" => "dump record run_data.presolve_time",
                     "run_data.solve_time=" => "dump record run_data.solve_time",
                     "run_data.postsolve_time=" => "dump record run_data.postsolve_time",
-                    _ => "dump record getRunDataValue(time)",
+                    "time_value=" => "dump record getRunDataValue(time)",
+                    _ => "dump record of the IIS information (time)",
                 });
                 continue;
             }
@@ -297,6 +316,17 @@ fn set_string(g8: &mut G8, name: &str, v: &str) -> bool {
 }
 
 fn run(g8: &mut G8) -> bool {
+    // A NaN cost or matrix value is outside the gate's domain for a solve:
+    // the dual simplex then iterates without end, in the original too (H48;
+    // it does not stop at a time limit either), and the shadow run would
+    // never return.
+    if let Some(h) = g8.shadow.h.as_ref() {
+        let lp = h.get_lp();
+        if lp.col_cost_.iter().any(|v| v.is_nan()) || lp.a_matrix_.value_.iter().any(|v| v.is_nan()) {
+            REJECTIONS.with(|c| *c.borrow_mut().entry("run (72): gate: a NaN cost or matrix value (H48)".to_string()).or_insert(0) += 1);
+            return false;
+        }
+    }
     g8.op(|p| {
         p.i(72);
     })

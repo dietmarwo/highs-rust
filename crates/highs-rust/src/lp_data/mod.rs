@@ -21,6 +21,7 @@ pub mod highs_ranging;
 pub mod highs_solution;
 pub mod highs_solution_debug;
 pub mod highs_interface;
+pub mod highs_iis;
 pub mod highs_lp_solver_object;
 pub mod highs_mip_solver_object;
 pub mod highs_qp_solver_object;
