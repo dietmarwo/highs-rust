@@ -696,6 +696,13 @@ impl HighsIis {
                 iis_col[u(self.col_index_[iis_c])] = iis_c as HighsInt;
             }
         }
+        // (Port only: an IS whose bounds were not formed with its indices,
+        // as the elasticity filter leaves one when it ends "feasible" after
+        // enforcing rows, is read past its bound vectors)
+        if self.row_bound_.len() < iis_num_row || self.col_bound_.len() < iis_num_col {
+            ub::note("setLp reads past the IIS bound statuses (an IS without bounds from the elasticity filter)");
+            return;
+        }
         let iis_lp = &mut self.model_.lp_;
         iis_lp.clear();
         let m = &lp.a_matrix_;
@@ -1236,8 +1243,19 @@ impl HighsIis {
                 // Use index/value to scatter the IIS matrix row
                 index = vec![illegal_index; iis_num_col];
                 value = vec![illegal_value; iis_num_col];
+                // (setLp pushes the starts of a row-wise IIS matrix once per
+                // column, not per row: past them, or at an index the
+                // starts misplace, the original reads outside its arrays)
+                if iis_r + 1 >= im.start_.len() {
+                    ub::note("lpDataOk reads past the starts of the row-wise IIS matrix that setLp forms per column");
+                    return false;
+                }
                 for i_el in im.start_[iis_r]..im.start_[iis_r + 1] {
                     let iis_c = u(im.index_[u(i_el)]);
+                    if iis_c >= self.col_index_.len() {
+                        ub::note("lpDataOk reads past col_index_ for the row-wise IIS matrix that setLp forms per column");
+                        return false;
+                    }
                     let i_col = self.col_index_[iis_c];
                     index[iis_c] = i_col;
                     value[iis_c] = im.value_[u(i_el)];
