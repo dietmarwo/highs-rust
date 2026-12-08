@@ -606,6 +606,7 @@ fn opt_slice<T>(v: &Option<Vec<T>>) -> Option<&[T]> {
 /// One operation of program 8 (the twin of `step8b`); returns its code.
 fn step(st: &mut Interp, r: &mut Reader, o: &mut Dump) -> i64 {
     let op = r.i();
+    if std::env::var("H8E_PROBE").is_ok() { let h = st.h.as_ref().unwrap(); let l = h.get_iis_lp(); eprintln!("PROBE op {op} nr {} iis_lp {}x{}", h.get_num_row(), l.num_row_, l.num_col_); }
     o.i("op", op);
     let dir = st.dir.clone();
     let mut status = HighsStatus::Ok;

@@ -4023,6 +4023,21 @@ impl Highs {
             highs_log_user(&self.options_.borrow().log_options, HighsLogType::Error, "getIterate: no simplex iterate to get\n", &[]);
             return HighsStatus::Error;
         }
+        // (Port only: the saved iterate is not cleared when the model
+        // changes; restored into an LP of other dimensions, its basis and
+        // invert are read past their arrays by getHighsBasis and the solves)
+        {
+            let nla = &self.ekk_instance_.simplex_nla_;
+            let it = &nla.simplex_iterate_;
+            let (nc, nr) = (self.model_.lp_.num_col_, self.model_.lp_.num_row_);
+            if it.valid_
+                && (it.basis_.basic_index_.len() != nr.max(0) as usize
+                    || it.basis_.nonbasic_flag_.len() != (nc + nr).max(0) as usize
+                    || nla.factor_.num_row != nr)
+            {
+                ub::note("getIterate restores a simplex iterate of an LP of other dimensions");
+            }
+        }
         let call_status = self.ekk_instance_.get_iterate();
         if call_status != HighsStatus::Ok {
             return call_status;
