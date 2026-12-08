@@ -16,7 +16,7 @@ Dietmar asked to continue with the LP driver and to use Opus for the implementat
 - **On the work machine:** `/home/claude/highs-rust` is the working tree (the agent of the stage in work edits it); `/home/claude/snap/` has a tarball per finished stage; `/home/claude/out/*.patch` are the patches of the mutation checks.
 - **Open, in this order:**
   1. Stage 8e (basis and analysis API, IIS, multi-objective): an Opus agent is porting it in the working tree. Then: review, 10× and 50× in both widths, log, mutation check.
-  2. The mutation check of 8c (an Opus agent in `/home/claude/mut8c`; result as `out/8c-mutants.patch`), then those of 8d, 8f and 8e.
+  2. The mutation checks of 8d and 8f (one Opus agent in `/home/claude/mut8d`; result as `out/8d-8f-mutants.patch`), then that of 8e. (8c's is done and merged.)
   3. Done: the two fixes from the 50× runs of 8c and 8d (a true move of the LP; no generated run on a model with NaN data) are verified and on `highs-port`.
   4. Phase 8 sign-off: the whole gate at 1× and Phase 8 at 10× and 50× in both widths; the closing rerun of the Phase 8 mutants.
   5. The pull request from `highs-port` to `main`, and its merge.
@@ -30,7 +30,7 @@ The stage plan is PLAN.md §6b. The `Highs` class also drives presolve, IPX, PDL
 |---|---|---:|---|
 | 8a | `HighsSolve.cpp`, `HighsSolverSelect` and its models, `highs::parallel` (serial), `HighsExternalApi::isAvailable` | about 4,600 | ✅ (see below) |
 | 8b | The `Highs` class without solving | about 4,500 | ✅ (see below) |
-| 8c | `Highs::run` for an LP without presolve | about 3,500 | ◐ gates pass; mutation check open |
+| 8c | `Highs::run` for an LP without presolve | about 3,500 | ✅ (see below) |
 | 8d | Model changes | about 2,900 | ◐ gates pass; mutation check open |
 | 8e | Basis and analysis API, IIS, multi-objective | about 4,500 | in work |
 | 8f | `app/RunHighs` | about 1,000 | ◐ gates pass; mutation check open |
@@ -274,7 +274,18 @@ About 200,000 time fields are masked in the random programs at 10×, and 3,600 "
 
 **The programs at 50×** pass in both widths after two fixes that are described under stage 8d.
 
-**Open for 8c:** the mutation check.
+**Mutants.** P8-M244 to P8-M393 are 150 mutants, written and run by an Opus agent in a copy of the tree, over every function the gate can reach: `run` and the phases of `optimizeModel` (31), the LP path (26), `returnFromOptimizeModel` and the statistics report (14), the callbacks (13), postsolve and solution completion (11), threads and profiling (8), infinite costs (8), user scaling (13), `processedBoundsFindsInfeasibility` (6) and the rest in smaller groups. All were compiled together first. Nothing was written for code behind the stubs.
+
+The first run killed 121. Eighteen more are killed by the new test `highs_run_mutant_edges_match` (8 programs): a failing and a warning assessment with user scaling; runs asserted to be kept or rejected (QPs, MIPs and their relaxation, the presolve settings and its timeout); callbacks stopped and cleared before a run; `postsolve` after a presolve timeout; hot starts from a shifted solution at two tolerances; an integer column with an infinite cost; inconsistent bounds at the tolerance; and the H65 sequence, asserted to be rejected for H65.
+
+**Result: 139 killed and 11 that survive.**
+
+- Four are equivalent (proofs in `tools/mutants.py`): P8-M293, P8-M320, P8-M348 and P8-M353. The proof for P8-M293 (the status that `lpFinish` sets is read only by a development log comparison) rests partly on a probe over the whole gate.
+- Seven are not reached: P8-M294, P8-M342, P8-M344 and P8-M364 need presolve (Phase 9); P8-M315 and P8-M316 need the status unbounded-or-infeasible with the option off, which only the MIP solver or IPX return; P8-M289 shows only at analysis levels outside the gate's domain.
+- **The three 8b mutants that needed a solve** (P8-M166, P8-M168 and P8-M175) are killed by the run gate. Their entries now use the filter `highs_`.
+- **What the time masks hide** (so nothing was written there): a wrong percentage or time in `lpReportTimes`, and anything about the "Strange" line beyond its presence.
+
+**Stage 8c is closed.**
 
 ## Stage 8d: model changes
 
