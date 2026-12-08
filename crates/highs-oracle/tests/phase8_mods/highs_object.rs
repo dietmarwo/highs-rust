@@ -1539,7 +1539,7 @@ pub(super) struct G8 {
     model_files: BTreeSet<String>,
     /// Stage 8c: the program runs solves, so the options must stay in the
     /// gate's domain (`highs_run::run_domain_notes`).
-    run_domain: bool,
+    pub(super) run_domain: bool,
 }
 
 impl Drop for G8 {
@@ -1557,7 +1557,7 @@ impl G8 {
         G8 { shadow: Interp::new(&gen_dir), gen_dir, p: Prog::default(), ops: Vec::new(), model_files: BTreeSet::new(), run_domain: false }
     }
 
-    fn h(&self) -> &Highs {
+    pub(super) fn h(&self) -> &Highs {
         self.shadow.h.as_ref().unwrap()
     }
 
