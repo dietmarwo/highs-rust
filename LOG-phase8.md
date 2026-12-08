@@ -6,6 +6,22 @@ Dietmar asked to continue with the LP driver and to use Opus for the implementat
 
 **How the work is divided.** From stage 7e on, Opus agents write the port and the gate code, each from a written brief with the scope, the rules, the machine limits and a definition of done. The main session (Fable) writes the plan and the briefs, reviews the reports, reruns the gates at 10× and 50× in both widths, classifies every panic, checks upstream findings against the source and the reference, and writes the logs. Mutation checks run in a copy of the tree, so that a mutated source never meets another agent's build.
 
+## Where the work stands, and how to resume
+
+*Kept up to date, so that a stopped session (for example at a usage limit) loses nothing.*
+
+- **On GitHub (`dietmarwo/highs-rust`):**
+  - branch `highs-port`: the last state that passed the gate (all phases at 1×, Phase 8 at 10×, both widths). The pull request is made from it.
+  - branch `wip-phase8`: backups of the working tree while a stage is in work, with the pending patches of the mutation checks in `wip-patches/`. Unverified; not for merging.
+- **On the work machine:** `/home/claude/highs-rust` is the working tree (the agent of the stage in work edits it); `/home/claude/snap/` has a tarball per finished stage; `/home/claude/out/*.patch` are the patches of the mutation checks.
+- **Open, in this order:**
+  1. Stage 8e (basis and analysis API, IIS, multi-objective): an Opus agent is porting it in the working tree. Then: review, 10× and 50× in both widths, log, mutation check.
+  2. The mutation check of 8c (an Opus agent in `/home/claude/mut8c`; result as `out/8c-mutants.patch`), then those of 8d, 8f and 8e.
+  3. Two fixes from the 50× runs of 8c and 8d (see "Stage 8d" below: a true move of the LP, and no generated run on a model with NaN data) are in the working tree and are being verified in `/home/claude/verify8d`.
+  4. Phase 8 sign-off: the whole gate at 1× and Phase 8 at 10× and 50× in both widths; the closing rerun of the Phase 8 mutants.
+  5. The pull request from `highs-port` to `main`, and its merge.
+- **If an agent stops at a usage limit:** its work is in the files it wrote. After the limit resets, send it a message to continue; it resumes from its saved transcript.
+
 ## Scope and stages
 
 The stage plan is PLAN.md §6b. The `Highs` class also drives presolve, IPX, PDLP, MIP and QP. Until their phases, each such call is a stub that calls `cxx::ub::not_ported`: a rejection inside a gate, a panic outside. The Phase 8 gates therefore run LPs without presolve and with a simplex solver.
