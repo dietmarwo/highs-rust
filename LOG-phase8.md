@@ -399,7 +399,25 @@ In the random programs at 10×, 45,000 calls of this stage are accepted, 9,349 o
 
 **The 50× run, and one gate fix.** The main session ran the analysis programs at 50× (15,000 programs). Case 13,104 did not match in either width: the reference printed its timer reports (`FactorLevel0-time` to `FactorLevel2-time`, `SimplexInner-time`) and the port did not. The program had set `highs_analysis_level = 511` through the generic option step of stage 8b and then called `feasibilityRelaxation` and `writeIisModel`. That level is outside the gate's domain (stage 8c: only 0 and 1, because the timer reports print wall-clock times with `printf`, which `output_flag` does not hide), but the generator applied the domain only to `run`, `presolve` and `postsolve`. It now applies it also to the three operations of this stage that solve in the object or with its options: `feasibilityRelaxation` (131), `getIis` (134) and `writeIisModel` (147). `getIllConditioning` solves in a fresh object with default options and stays as it was. The port is unchanged. The harness got one more debugging aid from this: with `HIGHS_ORACLE_LOG_TO=<file>`, the port's output goes to `<file>.rust` next to the reference's, for a diff.
 
-**Open for 8e:** the mutation check.
+**Mutants** (an Opus agent in a copy of the tree; the final run of all 171 came after the gate fix above): P8-M600 to P8-M770, 171 mutants in `highs_iis.rs`, `highs_interface.rs`, `highs.rs` and `hekk.rs`.
+
+| Group | Mutants |
+|---|---:|
+| `HighsIis` (trivial, row value bounds, deduce, setLp, statuses, compute, the bound relaxation, the checks and reports) | 41 |
+| `getIis`, its return, `writeIisModel` | 14 |
+| The elasticity filter and `feasibilityRelaxation` | 28 |
+| The basis API (inverse rows and columns, solves, reduced rows and columns, `getKappa`, basic variables, put and get iterate) | 28 |
+| Rays | 16 |
+| Standard form LP (with its cache) | 14 |
+| Fixed LP | 5 |
+| Multi-objective | 18 |
+| Ill-conditioning, ranging, objective bound scaling, crossover, `HighsOptions::assign`, the H47 callback note | 7 |
+
+- **Killed: 160.** 148 at the first run, 12 only by the new edge test `highs_analysis_mutant_edges_match` (12 programs: a trivial IIS at 1.5 times the tolerance, `getIis` without rows under four strategies, `infinite_bound` changed after `passModel`, a relaxation with a bound violated by 2e10, the fixed LP of semi-continuous columns, `getKappa` on a 7×7 basis that takes all five passes and on a scaled LP, rays right after `passModel`, crossover of a MIP, and a lexicographic run with a negative maximum). Two of the edges assert a rejection with its note text (`getKappa` on a row-wise matrix; H71).
+- **Equivalent: 4** (P8-M621, M636, M714, M770; the argument is in the comment above each entry).
+- **Unreached: 7.** P8-M620 and M765 need presolve and the MIP solver; M623, M626 and M635 need an interrupted or timed-out inner solve or a callback type that only a later phase raises; M644 and M747 need a state that no call sequence builds.
+
+The edges pass in both widths in the main tree. **8e is closed.**
 
 ## Stage 8f: the highs command-line program
 
