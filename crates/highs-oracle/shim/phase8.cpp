@@ -1078,6 +1078,257 @@ bool step8d(In8b& in, Dump& o, Highs& h, int64_t op, HighsStatus& st) {
   return true;
 }
 
+// Stage 8e: the basis and analysis API (operations 124 to 147). Outputs
+// are Out8 arrays (presence, capacity, sentinel, dumped whole); a
+// HighsInt* output is a presence flag and a sentinel; an HVector buffer is
+// set up with a size from the program. After each operation, besides the
+// state of dump_state8: every output of the call, and the IIS LP in full.
+void dump_hvector8(Dump& o, const HVector& v) {
+  o.i("hv.size", v.size);
+  o.i("hv.count", v.count);
+  std::vector<HighsInt> idx;
+  for (HighsInt k = 0; k < v.count && k < (HighsInt)v.index.size(); k++)
+    idx.push_back(v.index[k]);
+  o.vi("hv.index", idx);
+  o.vd("hv.array", v.array);
+  o.d("hv.synthetic_tick", v.synthetic_tick);
+  o.i("hv.packFlag", v.packFlag);
+}
+
+void dump_ranging_record8(Dump& o, const std::string& k,
+                          const HighsRangingRecord& r) {
+  o.vd((k + ".value_").c_str(), r.value_);
+  o.vd((k + ".objective_").c_str(), r.objective_);
+  o.vi((k + ".in_var_").c_str(), r.in_var_);
+  o.vi((k + ".ou_var_").c_str(), r.ou_var_);
+}
+
+void dump_ranging8(Dump& o, const HighsRanging& r) {
+  o.i("ranging.valid", r.valid);
+  dump_ranging_record8(o, "ranging.col_cost_up", r.col_cost_up);
+  dump_ranging_record8(o, "ranging.col_cost_dn", r.col_cost_dn);
+  dump_ranging_record8(o, "ranging.col_bound_up", r.col_bound_up);
+  dump_ranging_record8(o, "ranging.col_bound_dn", r.col_bound_dn);
+  dump_ranging_record8(o, "ranging.row_bound_up", r.row_bound_up);
+  dump_ranging_record8(o, "ranging.row_bound_dn", r.row_bound_dn);
+}
+
+void dump_iis8(Dump& o, const HighsIis& iis) {
+  o.i("iis.valid_", iis.valid_);
+  o.i("iis.status_", iis.status_);
+  o.i("iis.strategy_", iis.strategy_);
+  o.vi("iis.col_index_", iis.col_index_);
+  o.vi("iis.row_index_", iis.row_index_);
+  o.vi("iis.col_bound_", iis.col_bound_);
+  o.vi("iis.row_bound_", iis.row_bound_);
+  o.vi("iis.col_status_", iis.col_status_);
+  o.vi("iis.row_status_", iis.row_status_);
+  const HighsIisInfo& f = iis.info_;
+  o.i("iis.info.num_lp_solved", f.num_lp_solved);
+  o.i("iis.info.sum_simplex_iteration_counts", f.sum_simplex_iteration_counts);
+  o.i("iis.info.min_simplex_iteration_count", f.min_simplex_iteration_count);
+  o.i("iis.info.max_simplex_iteration_count", f.max_simplex_iteration_count);
+  o.d("iis.info.sum_simplex_times", f.sum_simplex_times);
+  o.d("iis.info.min_simplex_time", f.min_simplex_time);
+  o.d("iis.info.max_simplex_time", f.max_simplex_time);
+  o.d("iis.info.iis_last_disptime", f.iis_last_disptime);
+  o.i("iis.info.iis_num_disp_lines", f.iis_num_disp_lines);
+  dump_model(o, iis.model_);
+}
+
+// A HighsInt* output: a presence flag; starts at -7.
+struct OutH8 {
+  bool present = false;
+  HighsInt v = -7;
+  HighsInt* ptr() { return present ? &v : nullptr; }
+};
+
+OutH8 outh8(In8b& in) {
+  OutH8 a;
+  a.present = in.i() != 0;
+  return a;
+}
+
+void dump_outh8(Dump& o, const char* k, const OutH8& a) {
+  if (a.present) o.i(k, a.v);
+}
+
+bool step8e(In8b& in, Dump& o, Highs& h, int64_t op, HighsStatus& st) {
+  switch (op) {
+    case 124: {
+      Out8<double> cost = out8<double>(in, -7.5), rhs = out8<double>(in, -7.5);
+      Out8<HighsInt> start = out8<HighsInt>(in, -7),
+                     index = out8<HighsInt>(in, -7);
+      Out8<double> value = out8<double>(in, -7.5);
+      HighsInt num_col = -5, num_row = -5, num_nz = -5;
+      double offset = -7.5;
+      st = h.getStandardFormLp(num_col, num_row, num_nz, offset, cost.ptr(),
+                               rhs.ptr(), start.ptr(), index.ptr(),
+                               value.ptr());
+      o.i("sf.num_col", num_col);
+      o.i("sf.num_row", num_row);
+      o.i("sf.num_nz", num_nz);
+      o.d("sf.offset", offset);
+      dump_out8d(o, "sf.cost", cost);
+      dump_out8d(o, "sf.rhs", rhs);
+      dump_out8(o, "sf.start", start);
+      dump_out8(o, "sf.index", index);
+      dump_out8d(o, "sf.value", value);
+      break;
+    }
+    case 125: {
+      HighsModel fixed;
+      st = h.getFixedLp(fixed.lp_);
+      dump_model(o, fixed);
+      break;
+    }
+    case 126:
+    case 128:
+    case 129: {
+      Out8<double> v = out8<double>(in, -7.5);
+      bool has = true;
+      if (op == 126)
+        st = h.getDualRay(has, v.ptr());
+      else if (op == 128)
+        st = h.getDualUnboundednessDirection(has, v.ptr());
+      else
+        st = h.getPrimalRay(has, v.ptr());
+      o.i("has", has);
+      dump_out8d(o, "out", v);
+      break;
+    }
+    case 127:
+    case 136: {
+      const HighsInt row = op == 136 ? in.h() : 0;
+      HVector buf;
+      buf.setup(in.h());
+      bool has = true;
+      if (op == 127)
+        st = h.getDualRaySparse(has, buf);
+      else
+        st = h.getBasisInverseRowSparse(row, buf);
+      if (op == 127) o.i("has", has);
+      dump_hvector8(o, buf);
+      break;
+    }
+    case 130: {
+      HighsRanging ranging;
+      st = h.getRanging(ranging);
+      dump_ranging8(o, ranging);
+      break;
+    }
+    case 131: {
+      const double gl = in.d(), gu = in.d(), gr = in.d();
+      Arr<double> ll = arr_d(in), lu = arr_d(in), lr = arr_d(in);
+      st = h.feasibilityRelaxation(gl, gu, gr, ll.ptr(), lu.ptr(), lr.ptr());
+      break;
+    }
+    case 132: {
+      const bool constraint = in.i() != 0;
+      const HighsInt method = in.h();
+      const double bound = in.d();
+      HighsIllConditioning ic;
+      st = h.getIllConditioning(ic, constraint, method, bound);
+      std::vector<HighsInt> index;
+      std::vector<double> multiplier;
+      for (const auto& r : ic.record) {
+        index.push_back(r.index);
+        multiplier.push_back(r.multiplier);
+      }
+      o.vi("ic.index", index);
+      o.vd("ic.multiplier", multiplier);
+      break;
+    }
+    case 133: {
+      HighsInt a = -5, b = -5;
+      st = h.getObjectiveBoundScaling(a, b);
+      o.i("suggested_objective_scale", a);
+      o.i("suggested_bound_scale", b);
+      break;
+    }
+    case 134: {
+      HighsIis iis;
+      iis.status_ = -9;
+      st = h.getIis(iis);
+      dump_iis8(o, iis);
+      break;
+    }
+    case 135: {
+      Out8<HighsInt> v = out8<HighsInt>(in, -7);
+      st = h.getBasicVariables(v.ptr());
+      dump_out8(o, "out", v);
+      break;
+    }
+    case 137:
+    case 138:
+    case 142: {
+      const HighsInt ix = in.h();
+      Out8<double> v = out8<double>(in, -7.5);
+      OutH8 nnz = outh8(in);
+      Out8<HighsInt> idx = out8<HighsInt>(in, -7);
+      if (op == 137)
+        st = h.getBasisInverseRow(ix, v.ptr(), nnz.ptr(), idx.ptr());
+      else if (op == 138)
+        st = h.getBasisInverseCol(ix, v.ptr(), nnz.ptr(), idx.ptr());
+      else
+        st = h.getReducedColumn(ix, v.ptr(), nnz.ptr(), idx.ptr());
+      dump_out8d(o, "out", v);
+      dump_outh8(o, "out.num_nz", nnz);
+      dump_out8(o, "out.indices", idx);
+      break;
+    }
+    case 139:
+    case 140: {
+      Arr<double> rhs = arr_d(in);
+      Out8<double> v = out8<double>(in, -7.5);
+      OutH8 nnz = outh8(in);
+      Out8<HighsInt> idx = out8<HighsInt>(in, -7);
+      if (op == 139)
+        st = h.getBasisSolve(rhs.ptr(), v.ptr(), nnz.ptr(), idx.ptr());
+      else
+        st = h.getBasisTransposeSolve(rhs.ptr(), v.ptr(), nnz.ptr(), idx.ptr());
+      dump_out8d(o, "out", v);
+      dump_outh8(o, "out.num_nz", nnz);
+      dump_out8(o, "out.indices", idx);
+      break;
+    }
+    case 141: {
+      const HighsInt row = in.h();
+      Out8<double> v = out8<double>(in, -7.5);
+      OutH8 nnz = outh8(in);
+      Out8<HighsInt> idx = out8<HighsInt>(in, -7);
+      Arr<double> pass = arr_d(in);
+      st = h.getReducedRow(row, v.ptr(), nnz.ptr(), idx.ptr(), pass.ptr());
+      dump_out8d(o, "out", v);
+      dump_outh8(o, "out.num_nz", nnz);
+      dump_out8(o, "out.indices", idx);
+      break;
+    }
+    case 143: {
+      const bool exact = in.i() != 0, report = in.i() != 0;
+      double kappa = -7.5;
+      st = h.getKappa(kappa, exact, report);
+      o.d("kappa", kappa);
+      break;
+    }
+    case 144: st = h.putIterate(); break;
+    case 145: st = h.getIterate(); break;
+    case 146: {
+      HighsSolution sol = read_solution8b(in);
+      st = h.crossover(sol);
+      break;
+    }
+    case 147: st = h.writeIisModel(in.path()); break;
+    default:
+      return false;
+  }
+  // The IIS LP in full
+  HighsModel iis_model;
+  iis_model.lp_ = h.getIisLp();
+  dump_model(o, iis_model);
+  return true;
+}
+
 void step8b(In8b& in, Dump& o, HighsBox& box,
             std::vector<std::unique_ptr<OracleQ8>>& oq) {
   Highs& h = *box.p;
@@ -1668,8 +1919,8 @@ void step8b(In8b& in, Dump& o, HighsBox& box,
       break;
     }
     default:
-      // Stage 8d
-      has_status = step8d(in, o, h, op, st);
+      // Stage 8d, stage 8e
+      has_status = step8d(in, o, h, op, st) || step8e(in, o, h, op, st);
       break;
   }
   // Records of the user callback's calls (other than logging)

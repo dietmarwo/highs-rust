@@ -15,8 +15,8 @@ Dietmar asked to continue with the LP driver and to use Opus for the implementat
   - branch `wip-phase8`: backups of the working tree while a stage is in work, with the pending patches of the mutation checks in `wip-patches/`. Unverified; not for merging.
 - **On the work machine:** `/home/claude/highs-rust` is the working tree (the agent of the stage in work edits it); `/home/claude/snap/` has a tarball per finished stage; `/home/claude/out/*.patch` are the patches of the mutation checks.
 - **Open, in this order:**
-  1. Stage 8e (basis and analysis API, IIS, multi-objective): an Opus agent is porting it in the working tree. Then: review, 10× and 50× in both widths, log, mutation check.
-  2. The mutation check of 8c (an Opus agent in `/home/claude/mut8c`; result as `out/8c-mutants.patch`), then those of 8d, 8f and 8e.
+  1. Stage 8e is ported (in the working tree and on `wip-phase8`); the main session's verification runs (`/tmp/v8e/run.sh`, restartable) decide when it goes to `highs-port`. Then its mutation check.
+  2. The mutation checks of 8d and 8f (one Opus agent in `/home/claude/mut8d`; result as `out/8d-8f-mutants.patch`), then that of 8e. (8c's is done and merged.)
   3. Done: the two fixes from the 50× runs of 8c and 8d (a true move of the LP; no generated run on a model with NaN data) are verified and on `highs-port`.
   4. Phase 8 sign-off: the whole gate at 1× and Phase 8 at 10× and 50× in both widths; the closing rerun of the Phase 8 mutants.
   5. The pull request from `highs-port` to `main`, and its merge.
@@ -30,9 +30,9 @@ The stage plan is PLAN.md §6b. The `Highs` class also drives presolve, IPX, PDL
 |---|---|---:|---|
 | 8a | `HighsSolve.cpp`, `HighsSolverSelect` and its models, `highs::parallel` (serial), `HighsExternalApi::isAvailable` | about 4,600 | ✅ (see below) |
 | 8b | The `Highs` class without solving | about 4,500 | ✅ (see below) |
-| 8c | `Highs::run` for an LP without presolve | about 3,500 | ◐ gates pass; mutation check open |
+| 8c | `Highs::run` for an LP without presolve | about 3,500 | ✅ (see below) |
 | 8d | Model changes | about 2,900 | ◐ gates pass; mutation check open |
-| 8e | Basis and analysis API, IIS, multi-objective | about 4,500 | in work |
+| 8e | Basis and analysis API, IIS, multi-objective | about 4,500 | ◐ gates pass; mutation check open |
 | 8f | `app/RunHighs` | about 1,000 | ◐ gates pass; mutation check open |
 
 ## Stage 8a: solveLp and solver selection
@@ -274,7 +274,18 @@ About 200,000 time fields are masked in the random programs at 10×, and 3,600 "
 
 **The programs at 50×** pass in both widths after two fixes that are described under stage 8d.
 
-**Open for 8c:** the mutation check.
+**Mutants.** P8-M244 to P8-M393 are 150 mutants, written and run by an Opus agent in a copy of the tree, over every function the gate can reach: `run` and the phases of `optimizeModel` (34), the LP path with `presolve` and `runPresolve` (34), `returnFromOptimizeModel` and the statistics report (14), the callbacks (13), postsolve and solution completion (11), threads and profiling (8), infinite costs (8), user scaling (13), `processedBoundsFindsInfeasibility` (6) and the rest in smaller groups. All were compiled together first. Nothing was written for code behind the stubs.
+
+The first run killed 121. Eighteen more are killed by the new test `highs_run_mutant_edges_match` (8 programs): a failing and a warning assessment with user scaling; runs asserted to be kept or rejected (QPs, MIPs and their relaxation, the presolve settings and its timeout); callbacks stopped and cleared before a run; `postsolve` after a presolve timeout; hot starts from a shifted solution at two tolerances; an integer column with an infinite cost; inconsistent bounds at the tolerance; and the H65 sequence, asserted to be rejected for H65.
+
+**Result: 139 killed and 11 that survive.**
+
+- Four are equivalent (proofs in `tools/mutants.py`): P8-M293, P8-M320, P8-M348 and P8-M353. The proof for P8-M293 (the status that `lpFinish` sets is read only by a development log comparison) rests partly on a probe over the whole gate.
+- Seven are not reached: P8-M294, P8-M342, P8-M344 and P8-M364 need presolve (Phase 9); P8-M315 and P8-M316 need the status unbounded-or-infeasible with the option off, which only the MIP solver or IPX return; P8-M289 shows only at analysis levels outside the gate's domain.
+- **The three 8b mutants that needed a solve** (P8-M166, P8-M168 and P8-M175) are killed by the run gate. Their entries now use the filter `highs_`.
+- **What the time masks hide** (so nothing was written there): a wrong percentage or time in `lpReportTimes`, and anything about the "Strange" line beyond its presence.
+
+**Stage 8c is closed.**
 
 ## Stage 8d: model changes
 
@@ -335,6 +346,58 @@ The 1,203 rejected runs of the random programs: 985 on a stub (the MIP solver 75
 With both fixes, Phases 7 and 8 pass at 1× and the four program runs pass at 50× (15,000 programs each), in both widths.
 
 **Open for 8d:** the mutation check.
+
+## Stage 8e: basis and analysis API, IIS, multi-objective
+
+**Ported** (about 5,400 lines of Rust; `lp_data/highs.rs` is now 6,600 lines and `highs_interface.rs` 5,100):
+
+- **The basis API:** `getBasicVariables`, `getBasisInverseRow` (dense and sparse), `getBasisInverseCol`, `getBasisSolve`, `getBasisTransposeSolve`, `getReducedRow`, `getReducedColumn`, `getKappa`, and `putIterate` and `getIterate`.
+- **Rays and ranging:** `getDualRay`, `getDualRaySparse`, `getDualUnboundednessDirection`, `getPrimalRay`, `getRanging`.
+- **Model forms:** `getStandardFormLp` (`formStandardFormLp`) and `getFixedLp`.
+- **IIS:** all of `HighsIis` (a new file `lp_data/highs_iis.rs`, 1,400 lines: the trivial tests, the row value bounds, the deletion filter `compute`, `setLp`, the checks and reports), `getIis`, `writeIisModel`, and the elasticity filter with `feasibilityRelaxation`.
+- **Ill-conditioning** (`computeIllConditioning` with its two inner LPs) and `getObjectiveBoundScaling`.
+- **Multi-objective optimisation** (`multiobjectiveSolve`, blended and lexicographic), which `run` now calls: the two stubs of 8c are gone.
+- **`crossover`** up to its call into IPX (Phase 10).
+
+**What the calls need and do** (as ported):
+
+- **Basis solves, inverse rows and columns, reduced rows and columns, kappa:** an invert, or the error of `invertRequirementError`.
+- **Rays:** when asked for a vector with no ray and a status other than optimal, they run the model again as an LP with the simplex and without presolve, and put the options back. The dual ray solves with zero costs.
+- **Ranging:** an optimal status.
+- **IIS:** the trivial tests log through the outer object. The deeper strategies solve again with the outer object if the status is not decisive, then run the elasticity filter and the deletion filter. The deletion filter uses an inner `Highs` with the outer options, no output and no presolve; its reports go through the outer log.
+- **Ill-conditioning:** an inner `Highs` with default options. Its presolve setting is "choose", so almost every such call stops at the presolve stub until Phase 9.
+- **Multi-objective:** one `optimizeModel` for a blend; one per priority for the lexicographic form, with the objective constraints added and deleted again.
+
+**One fix in earlier stages:** `HEkk::compute_basis_condition` (7b) scaled with the solver's LP where the original uses the NLA's. Its only caller is `getKappa`.
+
+**Upstream findings** (H69 to H72 in PLAN.md §8; drafts in `docs/upstream/H69-H72-basis-and-iis-api.md`).
+
+- **H69: the basis functions write through null pointers.** `getBasisInverseRow` with an index array but no count crashes, although the header documents the count as optional; `getReducedRow` with a count but no index array crashes too. Both checked by the main session on the unmodified library (`docs/upstream/h69-repro.cpp`).
+- **H70:** `getBasicVariables` with an alien basis returns stale values with status OK.
+- **H71:** `getIterate` after the model changed its dimensions.
+- **H72:** two out-of-range reads in `HighsIis::setLp`.
+- More uninitialised data (H47, H66): the ray record of an object without a model, and three callback output fields that nothing clears.
+
+**Gate: program 8, extended** (`tests/phase8_mods/highs_analysis.rs`; operations 124 to 147). Every output of a call is dumped in full: the vectors, the sparse counts and indices, the ranging record, the standard form, the fixed LP, the whole IIS with its model, the ill-conditioning records.
+
+- **`highs_analysis_programs_match`:** random programs that call these after optimal, infeasible, unbounded, limited and interrupted runs, without a run, and after model changes.
+- **`highs_analysis_on_instances_match`:** the 40 pure LPs of `check/instances`, with sampled basis rows and columns.
+- **`highs_analysis_edges_match`** (11 programs): every call without a model; the argument errors; rays for each strategy; the standard form for every column and row kind; ranging on degenerate optima; IIS for each strategy and priority, with time limits and interrupts at each stage; feasibility relaxation with every kind of penalty; ill-conditioning; iterates; multi-objective models with every tolerance combination.
+- **Time fields added to the explicit masks:** the run time in the IIS iteration line and the four time records of the IIS information.
+
+**Sign-off by the agent** (the main session's runs follow under "Phase 8: sign-off"): all identical in both widths at 10×.
+
+| Gate | Scale | Cases | Dumps |
+|---|---|---:|---:|
+| Highs analysis programs | 10× | 3,000 | 1.4 GiB |
+| Highs analysis on instances | 10× | 400 | 1.4 GiB |
+| Highs analysis edges | fixed | 11 | |
+
+In the random programs at 10×, 45,000 calls of this stage are accepted, 9,349 of them IIS calls (2,681 leave an IIS), and 19,204 runs, 3,029 of them multi-objective. The rejections: the crossover stub 1,448 and the presolve stub inside ill-conditioning 1,114; the MIP and QP stubs 448; about 2,000 calls outside a function's domain (short arrays, the sparse BTRAN without an invert, H69); and about 250 on hazards (H70, H71, H47, H51, H48). No panic is unexplained.
+
+**Not reached:** a few messages of the IIS code that need a failed re-solve or the inner callback; most of the ill-conditioning report (behind the presolve stub).
+
+**Open for 8e:** the mutation check.
 
 ## Stage 8f: the highs command-line program
 

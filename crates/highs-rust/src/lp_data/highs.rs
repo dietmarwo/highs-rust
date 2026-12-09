@@ -15,8 +15,7 @@
 //!   component and the postsolve stack (Phase 9), ICrash (9), the MIP
 //!   solver (11, through `solveMip`), the QP solvers (12 and 14, through
 //!   `solveQp`), a scheduler of more than one thread and the extras library
-//!   (15), multi-objective optimisation and `writeIisModel` (stage 8e), and
-//!   `setCallback` with a C callback (the C API, Phase 15).
+//!   (15), and `setCallback` with a C callback (the C API, Phase 15).
 //! - Exceptions: `optimizeModelTryCatch` documents what its `catch` arms
 //!   do; the port's code throws nothing.
 //! - `HighsUndoStack` for options is `OptionsUndo`; the original's
@@ -32,8 +31,15 @@
 //!   past their end (a count above a slice's length, a mask shorter than
 //!   the dimension) are read as zero and noted (`cxx::ub`).
 //!
-//! Not in this file yet (8e and 8f): the basis and analysis API,
-//! `crossover`, IIS, `getStandardFormLp`.
+//! - Stage 8e: the basis and analysis API (`getStandardFormLp`,
+//!   `getFixedLp`, the rays, `getRanging`, `feasibilityRelaxation`,
+//!   `getIllConditioning`, `getObjectiveBoundScaling`, `getIis`,
+//!   `getBasicVariables`, the basis inverse rows and columns, the basis
+//!   solves, the reduced rows and columns, `getKappa`), `writeIisModel`,
+//!   `putIterate`, `getIterate` and `crossover` (its checks; the IPX call is
+//!   a Phase 10 stub). Output arrays are `Option<&mut [T]>` (`None` is a
+//!   null pointer); where the original writes or reads more entries than a
+//!   slice holds, the port notes it (`cxx::ub`).
 //!
 //! See `crate::highs` for the conventions (null pointers, names, file
 //! names, shared handles).
@@ -108,6 +114,14 @@ use crate::lp_data::highs_solution_debug::{
 use crate::lp_data::highs_info_debug::debug_info;
 use crate::lp_data::highs_solve::{assess_excessive_objective_bound_scaling, solve_lp, solve_mip, solve_qp};
 use crate::lp_data::hstruct::HighsUserScaleData;
+
+// Stage 8e
+use crate::lp_data::highs_iis::HighsIis;
+use crate::lp_data::highs_lp_utils::initialise_user_scale_data;
+use crate::lp_data::highs_ranging::HighsRanging;
+use crate::lp_data::hstruct::HighsIllConditioning;
+use crate::simplex::simplex_const::K_NO_RAY_INDEX;
+use crate::util::hvector::HVector;
 use crate::model::highs_hessian_utils::ok_hessian_diagonal;
 use crate::parallel;
 use crate::simplex::simplex_const::{K_SIMPLEX_STRATEGY_CHOOSE, K_SIMPLEX_STRATEGY_PRIMAL};
@@ -162,6 +176,40 @@ pub(crate) fn read_array<T: Copy + Default>(v: Option<&[T]>, n: usize, what: &'s
         return out;
     }
     v[..n].to_vec()
+}
+
+/// Writes `src` into the caller's array `out`, as the original writes
+/// `src.len()` entries through a pointer: entries past the end of `out`
+/// are noted with `what` (stage 8e).
+pub(crate) fn put_all<T: Copy>(out: &mut [T], src: &[T], what: &'static str) {
+    if out.len() < src.len() {
+        ub::note(what);
+    }
+    let k = out.len().min(src.len());
+    out[..k].copy_from_slice(&src[..k]);
+}
+
+/// Writes `v` at `i` of the caller's array `out`; past its end, a note.
+pub(crate) fn put<T: Copy>(out: &mut [T], i: usize, v: T, what: &'static str) {
+    match out.get_mut(i) {
+        Some(x) => *x = v,
+        None => ub::note(what),
+    }
+}
+
+/// Whether a BTRAN of the unit vector `e_row` into a caller's `HVector`
+/// (`getDualRaySparse`, `getBasisInverseRowSparse`) stays inside the
+/// original's arrays: an invert of the LP's dimension, `row` in range and
+/// a buffer of at least `num_row` entries.
+fn sparse_btran_in_domain(ekk: &crate::simplex::hekk::HEkk, lp: &HighsLp, row: HighsInt, buffer: &HVector) -> bool {
+    let num_row = lp.num_row_;
+    ekk.status_.has_invert
+        && ekk.basis_.basic_index_.len() >= num_row.max(0) as usize
+        && 0 <= row
+        && row < num_row
+        && buffer.size >= num_row
+        && buffer.array.len() >= num_row as usize
+        && buffer.index.len() >= num_row.max(1) as usize
 }
 
 /// `analyseSetCreateError(log_options, method, create_error, ordered,
@@ -382,6 +430,8 @@ fn parse_icrash_strategy(strategy: &str) -> bool {
 pub enum LocalModel<'m> {
     Incumbent,
     Presolved,
+    /// The IIS's model (`iis_.model_`, stage 8e).
+    Iis,
     Other(&'m mut HighsModel),
 }
 
@@ -1571,6 +1621,17 @@ impl Highs {
         self.write_local_model_of(LocalModel::Presolved, filename)
     }
 
+    /// `writeIisModel(filename)`: computes the IIS (if needed) and writes
+    /// its model.
+    pub fn write_iis_model(&mut self, filename: &str) -> HighsStatus {
+        self.log_header();
+        let return_status = self.get_iis_interface();
+        if return_status == HighsStatus::Error {
+            return return_status;
+        }
+        self.write_local_model_of(LocalModel::Iis, filename)
+    }
+
     /// `writeLocalModel(model, filename)` for a model that is not this
     /// object's own.
     pub fn write_local_model(&mut self, model: &mut HighsModel, filename: &str) -> HighsStatus {
@@ -1581,6 +1642,7 @@ impl Highs {
         match which {
             LocalModel::Incumbent => &mut self.model_,
             LocalModel::Presolved => &mut self.presolved_model_,
+            LocalModel::Iis => &mut self.iis_.model_,
             LocalModel::Other(m) => m,
         }
     }
@@ -1908,10 +1970,9 @@ impl Highs {
         // Assume that run data are valid
         self.run_data_.valid = true;
 
-        if !opt_rc.borrow().write_iis_model_file.is_empty() {
-            // writeIisModel needs getIisInterface (stage 8e)
-            ub::not_ported("writeIisModel (stage 8e)");
-            status = HighsStatus::Error;
+        let write_iis_model_file = opt_rc.borrow().write_iis_model_file.clone();
+        if !write_iis_model_file.is_empty() {
+            status = self.write_iis_model(&write_iis_model_file);
         }
         let solution_file = opt_rc.borrow().solution_file.clone();
         if !solution_file.is_empty() {
@@ -1932,10 +1993,10 @@ impl Highs {
     pub(crate) fn optimize_highs(&mut self) -> HighsStatus {
         self.log_header();
         if !self.multi_linear_objective_.is_empty() {
-            ub::not_ported("multiobjectiveSolve (stage 8e)");
-            return HighsStatus::Error;
+            self.multiobjective_solve()
+        } else {
+            self.optimize_model()
         }
-        self.optimize_model()
     }
 
     /// `optimizeLp()`: solve what's in `model_.lp_` (no Hessian, no
@@ -3035,6 +3096,254 @@ impl Highs {
         }
     }
 
+    // ----------------------------------------------------------------
+    // Stage 8e: the basis and analysis API (getStandardFormLp to getIis)
+
+    /// `getStandardFormLp(num_col, num_row, num_nz, offset, cost, rhs,
+    /// start, index, value)` (each array may be null). An array shorter
+    /// than what the original writes is noted (`cxx::ub`); the entries that
+    /// fit are written.
+    #[allow(clippy::too_many_arguments)]
+    pub fn get_standard_form_lp(
+        &mut self,
+        num_col: &mut HighsInt,
+        num_row: &mut HighsInt,
+        num_nz: &mut HighsInt,
+        offset: &mut f64,
+        cost: Option<&mut [f64]>,
+        rhs: Option<&mut [f64]>,
+        start: Option<&mut [HighsInt]>,
+        index: Option<&mut [HighsInt]>,
+        value: Option<&mut [f64]>,
+    ) -> HighsStatus {
+        self.log_header();
+        if !self.standard_form_valid_ {
+            let status = self.form_standard_form_lp();
+            // (kOk: asserted.)
+            if status != HighsStatus::Ok {
+                return status;
+            }
+        }
+        *num_col = self.standard_form_cost_.len() as HighsInt;
+        *num_row = self.standard_form_rhs_.len() as HighsInt;
+        let m = &self.standard_form_matrix_;
+        *num_nz = m.start_[*num_col as usize];
+        *offset = self.standard_form_offset_;
+        let what = "getStandardFormLp writes past the end of an output array";
+        let nc = *num_col as usize;
+        let nz = (*num_nz).max(0) as usize;
+        if let Some(c) = cost {
+            put_all(c, &self.standard_form_cost_[..nc], what);
+        }
+        if let Some(s) = start {
+            put_all(s, &m.start_[..nc + 1], what);
+        }
+        // (index and value are written for the entries of the columns, from
+        // start_[0] = 0 to start_[num_col])
+        if let Some(i) = index {
+            put_all(i, &m.index_[..nz], what);
+        }
+        if let Some(v) = value {
+            put_all(v, &m.value_[..nz], what);
+        }
+        if let Some(r) = rhs {
+            put_all(r, &self.standard_form_rhs_, what);
+        }
+        HighsStatus::Ok
+    }
+
+    /// `getFixedLp(lp)`: the incumbent MIP with its integer (and
+    /// semi-integer, and some semi-continuous) variables fixed at the
+    /// solution's values.
+    pub fn get_fixed_lp(&self, lp: &mut HighsLp) -> HighsStatus {
+        self.log_header();
+        let o = self.options_.borrow();
+        if !self.model_.lp_.is_mip() {
+            highs_log_user(&o.log_options, HighsLogType::Error, "Incumbent model is not a MIP, so cannot form fixed LP\n", &[]);
+            return HighsStatus::Error;
+        }
+        if !self.solution_.value_valid {
+            highs_log_user(
+                &o.log_options,
+                HighsLogType::Error,
+                "Incumbent model does not have a valid solution, so cannot form fixed LP\n",
+                &[],
+            );
+            return HighsStatus::Error;
+        }
+        *lp = self.model_.lp_.clone();
+        let integrality: Vec<HighsVarType> = self.model_.lp_.integrality_.clone();
+        lp.integrality_.clear();
+        let mut num_non_conts_fractional: HighsInt = 0;
+        let mut max_fractional = 0.0;
+        for i_col in 0..self.model_.lp_.num_col_ as usize {
+            if i_col >= self.solution_.col_value.len() {
+                ub::note("getFixedLp reads past the solution's column values");
+                break;
+            }
+            let value = self.solution_.col_value[i_col];
+            // Fix integer and semi-integer variables at their value.
+            // Semi-continuous variables are fixed at zero if they are closer
+            // to zero than their lower bound
+            if integrality[i_col] == HighsVarType::Integer
+                || integrality[i_col] == HighsVarType::SemiInteger
+                || (integrality[i_col] == HighsVarType::SemiContinuous && value < lp.col_lower_[i_col] - value)
+            {
+                let fractional = fractionality(value).0;
+                if fractional > o.mip_feasibility_tolerance {
+                    num_non_conts_fractional += 1;
+                    max_fractional = cxx::max(fractional, max_fractional);
+                }
+                lp.col_lower_[i_col] = value;
+                lp.col_upper_[i_col] = value;
+            }
+        }
+        if num_non_conts_fractional != 0 {
+            highs_log_user(
+                &o.log_options,
+                HighsLogType::Warning,
+                "Fixed LP has %d variables fixed at max fractional value of %g\n",
+                &[int(num_non_conts_fractional), Arg::F(max_fractional)],
+            );
+            return HighsStatus::Warning;
+        }
+        HighsStatus::Ok
+    }
+
+    /// `getDualRay(has_dual_ray, dual_ray_value)` (`dual_ray_value` may be
+    /// null).
+    pub fn get_dual_ray(&mut self, has_dual_ray: &mut bool, dual_ray_value: Option<&mut [f64]>) -> HighsStatus {
+        self.log_header();
+        *has_dual_ray = false;
+        self.get_dual_ray_interface(has_dual_ray, dual_ray_value)
+    }
+
+    /// `getDualRaySparse(has_dual_ray, row_ep_buffer)`: BTRAN of the ray's
+    /// unit vector into the caller's `HVector`. Domain (noted otherwise):
+    /// the ray records have been cleared once, an invert, and a buffer of
+    /// at least `num_row` entries.
+    pub fn get_dual_ray_sparse(&mut self, has_dual_ray: &mut bool, row_ep_buffer: &mut HVector) -> HighsStatus {
+        self.log_header();
+        if !self.ekk_instance_.ray_records_set_ {
+            ub::note("getDualRaySparse reads the uninitialised dual ray record");
+        }
+        *has_dual_ray = self.ekk_instance_.dual_ray_record_.index != K_NO_RAY_INDEX;
+        if *has_dual_ray {
+            self.ekk_instance_.set_nla_pointers_for_lp_and_scale_with(&self.model_.lp_);
+            let i_row = self.ekk_instance_.dual_ray_record_.index;
+            if !sparse_btran_in_domain(&self.ekk_instance_, &self.model_.lp_, i_row, row_ep_buffer) {
+                ub::note("getDualRaySparse: BTRAN without an invert or into a buffer that is too short");
+                return HighsStatus::Ok;
+            }
+            row_ep_buffer.clear();
+            row_ep_buffer.count = 1;
+            row_ep_buffer.pack_flag = true;
+            row_ep_buffer.index[0] = i_row;
+            row_ep_buffer.array[i_row as usize] = self.ekk_instance_.dual_ray_record_.sign as f64;
+            let ekk = &self.ekk_instance_;
+            ekk.simplex_nla_.btran(&self.model_.lp_, &ekk.basis_.basic_index_, row_ep_buffer, ekk.info_.row_ep_density, ekk.factor_clock());
+        }
+        HighsStatus::Ok
+    }
+
+    /// `getDualUnboundednessDirection(has, value)`: `A^T y` for the dual
+    /// ray `y` (`value` may be null).
+    pub fn get_dual_unboundedness_direction(&mut self, has_dual_unboundedness_direction: &mut bool, dual_unboundedness_direction_value: Option<&mut [f64]>) -> HighsStatus {
+        self.log_header();
+        if let Some(out) = dual_unboundedness_direction_value {
+            let mut dual_ray_value: Vec<f64> = vec![0.0; self.model_.lp_.num_row_ as usize];
+            let status = self.get_dual_ray(has_dual_unboundedness_direction, Some(&mut dual_ray_value));
+            if status != HighsStatus::Ok || !*has_dual_unboundedness_direction {
+                return HighsStatus::Error;
+            }
+            let mut dual_unboundedness_direction: Vec<f64> = Vec::new();
+            self.model_.lp_.a_matrix_.product_transpose_quad(&mut dual_unboundedness_direction, &dual_ray_value, 0);
+            let n = self.model_.lp_.num_col_ as usize;
+            put_all(out, &dual_unboundedness_direction[..n], "getDualUnboundednessDirection writes past the end of its output array");
+        } else {
+            return self.get_dual_ray(has_dual_unboundedness_direction, None);
+        }
+        HighsStatus::Ok
+    }
+
+    /// `getPrimalRay(has_primal_ray, primal_ray_value)` (`primal_ray_value`
+    /// may be null).
+    pub fn get_primal_ray(&mut self, has_primal_ray: &mut bool, primal_ray_value: Option<&mut [f64]>) -> HighsStatus {
+        self.log_header();
+        *has_primal_ray = false;
+        self.get_primal_ray_interface(has_primal_ray, primal_ray_value)
+    }
+
+    /// `getRanging(ranging)`.
+    pub fn get_ranging(&mut self, ranging: &mut HighsRanging) -> HighsStatus {
+        self.log_header();
+        let profiling = Rc::new(RefCell::new(HighsProfiling::default()));
+        let already_profiling = self.profiling_.is_some();
+        if !already_profiling {
+            self.initialize_single_threaded_profiling(Some(profiling));
+        }
+        let return_status = self.get_ranging_interface();
+        if !already_profiling {
+            self.clear_profiling();
+        }
+        *ranging = self.ranging_.clone();
+        return_status
+    }
+
+    /// `feasibilityRelaxation(global_lower_penalty, global_upper_penalty,
+    /// global_rhs_penalty, local_lower_penalty, local_upper_penalty,
+    /// local_rhs_penalty)` (the local penalties may be null).
+    pub fn feasibility_relaxation(
+        &mut self,
+        global_lower_penalty: f64,
+        global_upper_penalty: f64,
+        global_rhs_penalty: f64,
+        local_lower_penalty: Option<&[f64]>,
+        local_upper_penalty: Option<&[f64]>,
+        local_rhs_penalty: Option<&[f64]>,
+    ) -> HighsStatus {
+        self.log_header();
+        // (an unused std::vector<HighsInt> infeasible_row_subset)
+        self.elasticity_filter(global_lower_penalty, global_upper_penalty, global_rhs_penalty, local_lower_penalty, local_upper_penalty, local_rhs_penalty, false)
+    }
+
+    /// `getIllConditioning(ill_conditioning, constraint, method,
+    /// ill_conditioning_bound)` (`method` is 0 and the bound 1e-4 by
+    /// default).
+    pub fn get_ill_conditioning(&mut self, ill_conditioning: &mut HighsIllConditioning, constraint: bool, method: HighsInt, ill_conditioning_bound: f64) -> HighsStatus {
+        // Cannot be const, as calculations ensure that the incumbent LP is
+        // column-wise
+        self.log_header();
+        if !self.basis_.valid {
+            highs_log_user(&self.options_.borrow().log_options, HighsLogType::Error, "Cannot get ill-conditioning without a valid basis\n", &[]);
+            return HighsStatus::Error;
+        }
+        self.compute_ill_conditioning(ill_conditioning, constraint, method, ill_conditioning_bound)
+    }
+
+    /// `getObjectiveBoundScaling(suggested_objective_scale,
+    /// suggested_bound_scale)`.
+    pub fn get_objective_bound_scaling(&mut self, suggested_objective_scale: &mut HighsInt, suggested_bound_scale: &mut HighsInt) -> HighsStatus {
+        self.log_header();
+        let opt_rc = self.options_.clone();
+        let o = opt_rc.borrow();
+        let mut data = HighsUserScaleData::default();
+        initialise_user_scale_data(&o, &mut data);
+        self.model_.lp_.a_matrix_.ensure_colwise();
+        assess_excessive_objective_bound_scaling(&o, &self.model_, &mut data);
+        *suggested_objective_scale = data.suggested_user_objective_scale;
+        *suggested_bound_scale = data.suggested_user_bound_scale;
+        HighsStatus::Ok
+    }
+
+    /// `getIis(iis)`.
+    pub fn get_iis(&mut self, iis: &mut HighsIis) -> HighsStatus {
+        self.log_header();
+        let return_status = self.get_iis_interface();
+        *iis = self.iis_.clone();
+        return_status
+    }
+
     /// `getDualObjectiveValue(dual_objective_function_value)`.
     pub fn get_dual_objective_value(&self, dual_objective_function_value: &mut f64) -> HighsStatus {
         self.log_header();
@@ -3044,6 +3353,323 @@ impl Highs {
         } else {
             HighsStatus::Error
         }
+    }
+
+    // ----------------------------------------------------------------
+    // Stage 8e: the basis and analysis API (getBasicVariables to getKappa)
+
+    /// `getBasicVariables(basic_variables)` (`num_row` entries; null is an
+    /// error).
+    pub fn get_basic_variables(&mut self, basic_variables: Option<&mut [HighsInt]>) -> HighsStatus {
+        self.log_header();
+        let Some(basic_variables) = basic_variables else {
+            highs_log_user(&self.options_.borrow().log_options, HighsLogType::Error, "getBasicVariables: basic_variables is NULL\n", &[]);
+            return HighsStatus::Error;
+        };
+        let profiling = Rc::new(RefCell::new(HighsProfiling::default()));
+        let already_profiling = self.profiling_.is_some();
+        if !already_profiling {
+            self.initialize_single_threaded_profiling(Some(profiling));
+        }
+        let status = self.get_basic_variables_interface(basic_variables);
+        if !already_profiling {
+            self.clear_profiling();
+        }
+        status
+    }
+
+    /// `getBasisInverseRowSparse(row, row_ep_buffer)`: BTRAN of `e_row`
+    /// into the caller's `HVector`, without checks in the original. Domain
+    /// (noted otherwise): an invert, `row` in range, and a buffer of at
+    /// least `num_row` entries.
+    pub fn get_basis_inverse_row_sparse(&mut self, row: HighsInt, row_ep_buffer: &mut HVector) -> HighsStatus {
+        self.log_header();
+        self.ekk_instance_.set_nla_pointers_for_lp_and_scale_with(&self.model_.lp_);
+        if !sparse_btran_in_domain(&self.ekk_instance_, &self.model_.lp_, row, row_ep_buffer) {
+            ub::note("getBasisInverseRowSparse: BTRAN without an invert, of a row out of range or into a buffer that is too short");
+            return HighsStatus::Ok;
+        }
+        row_ep_buffer.clear();
+        row_ep_buffer.count = 1;
+        row_ep_buffer.index[0] = row;
+        row_ep_buffer.array[row as usize] = 1.0;
+        row_ep_buffer.pack_flag = true;
+        let ekk = &self.ekk_instance_;
+        ekk.simplex_nla_.btran(&self.model_.lp_, &ekk.basis_.basic_index_, row_ep_buffer, ekk.info_.row_ep_density, ekk.factor_clock());
+        HighsStatus::Ok
+    }
+
+    /// `getBasisInverseRow(row, row_vector, row_num_nz, row_indices)`:
+    /// row `row` of `B^{-1}` (`row_num_nz` and `row_indices` may be null).
+    pub fn get_basis_inverse_row(
+        &mut self,
+        row: HighsInt,
+        row_vector: Option<&mut [f64]>,
+        row_num_nz: Option<&mut HighsInt>,
+        row_indices: Option<&mut [HighsInt]>,
+    ) -> HighsStatus {
+        self.log_header();
+        let Some(row_vector) = row_vector else {
+            highs_log_user(&self.options_.borrow().log_options, HighsLogType::Error, "getBasisInverseRow: row_vector is NULL\n", &[]);
+            return HighsStatus::Error;
+        };
+        // row_indices can be NULL - it's the trigger that determines
+        // whether they are identified or not
+        let num_row = self.model_.lp_.num_row_;
+        if row < 0 || row >= num_row {
+            highs_log_user(
+                &self.options_.borrow().log_options,
+                HighsLogType::Error,
+                &hf("Row index %{H} out of range [0, %{H}] in getBasisInverseRow\n"),
+                &[hi(row), hi(num_row - 1)],
+            );
+            return HighsStatus::Error;
+        }
+        if !self.ekk_instance_.status_.has_invert {
+            return self.invert_requirement_error("getBasisInverseRow");
+        }
+        // Compute a row i of the inverse of the basis matrix by solving
+        // B^Tx=e_i
+        let mut rhs: Vec<f64> = vec![0.0; num_row as usize];
+        rhs[row as usize] = 1.0;
+        self.basis_solve_interface(&rhs, row_vector, row_num_nz, row_indices, true);
+        HighsStatus::Ok
+    }
+
+    /// `getBasisInverseCol(col, col_vector, col_num_nz, col_indices)`:
+    /// column `col` of `B^{-1}`.
+    pub fn get_basis_inverse_col(
+        &mut self,
+        col: HighsInt,
+        col_vector: Option<&mut [f64]>,
+        col_num_nz: Option<&mut HighsInt>,
+        col_indices: Option<&mut [HighsInt]>,
+    ) -> HighsStatus {
+        self.log_header();
+        let Some(col_vector) = col_vector else {
+            highs_log_user(&self.options_.borrow().log_options, HighsLogType::Error, "getBasisInverseCol: col_vector is NULL\n", &[]);
+            return HighsStatus::Error;
+        };
+        // col_indices can be NULL - it's the trigger that determines
+        // whether they are identified or not
+        let num_row = self.model_.lp_.num_row_;
+        if col < 0 || col >= num_row {
+            highs_log_user(
+                &self.options_.borrow().log_options,
+                HighsLogType::Error,
+                &hf("Column index %{H} out of range [0, %{H}] in getBasisInverseCol\n"),
+                &[hi(col), hi(num_row - 1)],
+            );
+            return HighsStatus::Error;
+        }
+        if !self.ekk_instance_.status_.has_invert {
+            return self.invert_requirement_error("getBasisInverseCol");
+        }
+        // Compute a col i of the inverse of the basis matrix by solving
+        // Bx=e_i
+        let mut rhs: Vec<f64> = vec![0.0; num_row as usize];
+        rhs[col as usize] = 1.0;
+        self.basis_solve_interface(&rhs, col_vector, col_num_nz, col_indices, false);
+        HighsStatus::Ok
+    }
+
+    /// `getBasisSolve(Xrhs, solution_vector, solution_num_nz,
+    /// solution_indices)`: `B x = Xrhs` (`num_row` entries of `Xrhs` are
+    /// read; a shorter slice is noted).
+    pub fn get_basis_solve(
+        &mut self,
+        xrhs: Option<&[f64]>,
+        solution_vector: Option<&mut [f64]>,
+        solution_num_nz: Option<&mut HighsInt>,
+        solution_indices: Option<&mut [HighsInt]>,
+    ) -> HighsStatus {
+        self.get_basis_solve_either("getBasisSolve", false, xrhs, solution_vector, solution_num_nz, solution_indices)
+    }
+
+    /// `getBasisTransposeSolve(Xrhs, solution_vector, solution_num_nz,
+    /// solution_indices)`: `B^T x = Xrhs`.
+    pub fn get_basis_transpose_solve(
+        &mut self,
+        xrhs: Option<&[f64]>,
+        solution_vector: Option<&mut [f64]>,
+        solution_num_nz: Option<&mut HighsInt>,
+        solution_indices: Option<&mut [HighsInt]>,
+    ) -> HighsStatus {
+        self.get_basis_solve_either("getBasisTransposeSolve", true, xrhs, solution_vector, solution_num_nz, solution_indices)
+    }
+
+    /// The common code of `getBasisSolve` and `getBasisTransposeSolve`
+    /// (two copies in the original that differ only in the name and the
+    /// direction).
+    fn get_basis_solve_either(
+        &mut self,
+        method: &str,
+        transpose: bool,
+        xrhs: Option<&[f64]>,
+        solution_vector: Option<&mut [f64]>,
+        solution_num_nz: Option<&mut HighsInt>,
+        solution_indices: Option<&mut [HighsInt]>,
+    ) -> HighsStatus {
+        self.log_header();
+        let Some(xrhs) = xrhs else {
+            return self.null_argument_error(method, "Xrhs");
+        };
+        let Some(solution_vector) = solution_vector else {
+            return self.null_argument_error(method, "solution_vector");
+        };
+        // solution_indices can be NULL - it's the trigger that determines
+        // whether they are identified or not
+        if !self.ekk_instance_.status_.has_invert {
+            return self.invert_requirement_error(method);
+        }
+        let num_row = self.model_.lp_.num_row_;
+        let rhs: Vec<f64> = read_array(Some(xrhs), num_row.max(0) as usize, "getBasisSolve/getBasisTransposeSolve read past the end of Xrhs");
+        self.basis_solve_interface(&rhs, solution_vector, solution_num_nz, solution_indices, transpose);
+        HighsStatus::Ok
+    }
+
+    /// `getReducedRow(row, row_vector, row_num_nz, row_indices,
+    /// pass_basis_inverse_row_vector)`: row `row` of `B^{-1} A`. The
+    /// incumbent matrix is made column-wise first.
+    pub fn get_reduced_row(
+        &mut self,
+        row: HighsInt,
+        row_vector: Option<&mut [f64]>,
+        mut row_num_nz: Option<&mut HighsInt>,
+        mut row_indices: Option<&mut [HighsInt]>,
+        pass_basis_inverse_row_vector: Option<&[f64]>,
+    ) -> HighsStatus {
+        self.log_header();
+        // Ensure that the LP is column-wise
+        self.model_.lp_.ensure_colwise();
+        let Some(row_vector) = row_vector else {
+            return self.null_argument_error("getReducedRow", "row_vector");
+        };
+        // row_indices can be NULL - it's the trigger that determines
+        // whether they are identified or not pass_basis_inverse_row_vector
+        // NULL - it's the trigger to determine whether it's computed or not
+        let lp_num_row = self.model_.lp_.num_row_;
+        if row < 0 || row >= lp_num_row {
+            highs_log_user(
+                &self.options_.borrow().log_options,
+                HighsLogType::Error,
+                &hf("Row index %{H} out of range [0, %{H}] in getReducedRow\n"),
+                &[hi(row), hi(lp_num_row - 1)],
+            );
+            return HighsStatus::Error;
+        }
+        if !self.ekk_instance_.status_.has_invert {
+            return self.invert_requirement_error("getReducedRow");
+        }
+        let num_row = lp_num_row;
+        let basis_inverse_row: Vec<f64>;
+        let basis_inverse_row_vector: &[f64] = match pass_basis_inverse_row_vector {
+            Some(v) => v,
+            None => {
+                let mut rhs: Vec<f64> = vec![0.0; num_row as usize];
+                rhs[row as usize] = 1.0;
+                let mut b: Vec<f64> = vec![0.0; num_row as usize];
+                // Form B^{-T}e_{row}
+                self.basis_solve_interface(&rhs, &mut b, None, None, true);
+                basis_inverse_row = b;
+                &basis_inverse_row
+            }
+        };
+        let lp = &self.model_.lp_;
+        let return_indices = row_num_nz.is_some();
+        if let Some(n) = row_num_nz.as_deref_mut() {
+            *n = 0;
+        }
+        let what = "getReducedRow writes past the end of an output array";
+        for col in 0..lp.num_col_ as usize {
+            let mut value = 0.0;
+            for el in lp.a_matrix_.start_[col]..lp.a_matrix_.start_[col + 1] {
+                let r = lp.a_matrix_.index_[el as usize] as usize;
+                let b = match basis_inverse_row_vector.get(r) {
+                    Some(&b) => b,
+                    None => {
+                        ub::note("getReducedRow reads past the end of pass_basis_inverse_row_vector");
+                        0.0
+                    }
+                };
+                value += lp.a_matrix_.value_[el as usize] * b;
+            }
+            put(row_vector, col, 0.0, what);
+            if value.abs() > K_HIGHS_TINY {
+                if return_indices {
+                    let n = row_num_nz.as_deref_mut().unwrap();
+                    match row_indices.as_deref_mut() {
+                        Some(ri) => put(ri, *n as usize, col as HighsInt, what),
+                        None => ub::note("getReducedRow writes through a null row_indices"),
+                    }
+                    *n += 1;
+                }
+                put(row_vector, col, value, what);
+            }
+        }
+        HighsStatus::Ok
+    }
+
+    /// `getReducedColumn(col, col_vector, col_num_nz, col_indices)`:
+    /// `B^{-1} a_col`. The incumbent matrix is made column-wise first.
+    pub fn get_reduced_column(
+        &mut self,
+        col: HighsInt,
+        col_vector: Option<&mut [f64]>,
+        col_num_nz: Option<&mut HighsInt>,
+        col_indices: Option<&mut [HighsInt]>,
+    ) -> HighsStatus {
+        self.log_header();
+        // Ensure that the LP is column-wise
+        self.model_.lp_.ensure_colwise();
+        let Some(col_vector) = col_vector else {
+            return self.null_argument_error("getReducedColumn", "col_vector");
+        };
+        // col_indices can be NULL - it's the trigger that determines
+        // whether they are identified or not
+        let num_col = self.model_.lp_.num_col_;
+        if col < 0 || col >= num_col {
+            highs_log_user(
+                &self.options_.borrow().log_options,
+                HighsLogType::Error,
+                &hf("Column index %{H} out of range [0, %{H}] in getReducedColumn\n"),
+                &[hi(col), hi(num_col - 1)],
+            );
+            return HighsStatus::Error;
+        }
+        if !self.ekk_instance_.status_.has_invert {
+            return self.invert_requirement_error("getReducedColumn");
+        }
+        let lp = &self.model_.lp_;
+        let num_row = lp.num_row_;
+        let mut rhs: Vec<f64> = vec![0.0; num_row as usize];
+        let c = col as usize;
+        for el in lp.a_matrix_.start_[c]..lp.a_matrix_.start_[c + 1] {
+            rhs[lp.a_matrix_.index_[el as usize] as usize] = lp.a_matrix_.value_[el as usize];
+        }
+        self.basis_solve_interface(&rhs, col_vector, col_num_nz, col_indices, false);
+        HighsStatus::Ok
+    }
+
+    /// `getKappa(kappa, exact, report)` (both false by default).
+    pub fn get_kappa(&self, kappa: &mut f64, exact: bool, report: bool) -> HighsStatus {
+        self.log_header();
+        if !self.ekk_instance_.status_.has_invert {
+            return self.invert_requirement_error("getKappa");
+        }
+        // (computeBasisCondition reads the matrix by the basic columns as
+        // if it were column-wise)
+        let lp = &self.model_.lp_;
+        let m = &lp.a_matrix_;
+        let in_range = self.ekk_instance_.basis_.basic_index_.iter().take(lp.num_row_.max(0) as usize).all(|&v| {
+            v >= lp.num_col_ || ((v as usize) + 1 < m.start_.len() && m.start_[v as usize + 1] as usize <= m.value_.len() && m.start_[v as usize] >= 0)
+        });
+        if !in_range {
+            ub::note("getKappa reads the matrix outside its arrays (row-wise matrix)");
+            return HighsStatus::Ok;
+        }
+        *kappa = self.ekk_instance_.compute_basis_condition(&self.model_.lp_, exact, report);
+        HighsStatus::Ok
     }
 
     /// `setSolution(solution)`.
@@ -3375,6 +4001,52 @@ impl Highs {
         self.invalidate_basis();
         self.new_highs_basis();
         HighsStatus::Ok
+    }
+
+    /// `putIterate()`: saves the simplex iterate (invert, basis, edge
+    /// weights) in the NLA.
+    pub fn put_iterate(&mut self) -> HighsStatus {
+        // Check that there is a simplex iterate to put
+        if !self.ekk_instance_.status_.has_invert {
+            highs_log_user(&self.options_.borrow().log_options, HighsLogType::Error, "putIterate: no simplex iterate to put\n", &[]);
+            return HighsStatus::Error;
+        }
+        self.ekk_instance_.put_iterate();
+        self.return_from_highs(HighsStatus::Ok)
+    }
+
+    /// `getIterate()`: restores the saved simplex iterate and its HiGHS
+    /// basis.
+    pub fn get_iterate(&mut self) -> HighsStatus {
+        // Check that there is a simplex iterate to get
+        if !self.ekk_instance_.status_.initialised_for_new_lp {
+            highs_log_user(&self.options_.borrow().log_options, HighsLogType::Error, "getIterate: no simplex iterate to get\n", &[]);
+            return HighsStatus::Error;
+        }
+        // (Port only: the saved iterate is not cleared when the model
+        // changes; restored into an LP of other dimensions, its basis and
+        // invert are read past their arrays by getHighsBasis and the solves)
+        {
+            let nla = &self.ekk_instance_.simplex_nla_;
+            let it = &nla.simplex_iterate_;
+            let (nc, nr) = (self.model_.lp_.num_col_, self.model_.lp_.num_row_);
+            if it.valid_
+                && (it.basis_.basic_index_.len() != nr.max(0) as usize
+                    || it.basis_.nonbasic_flag_.len() != (nc + nr).max(0) as usize
+                    || nla.factor_.num_row != nr)
+            {
+                ub::note("getIterate restores a simplex iterate of an LP of other dimensions");
+            }
+        }
+        let call_status = self.ekk_instance_.get_iterate();
+        if call_status != HighsStatus::Ok {
+            return call_status;
+        }
+        // Get the corresponding HiGHS basis
+        self.basis_ = self.ekk_instance_.get_highs_basis(&self.model_.lp_);
+        // Clear everything else
+        self.invalidate_model_status_solution_and_info();
+        self.return_from_highs(HighsStatus::Ok)
     }
 
     // ------------------------------------------------------------------
@@ -5701,6 +6373,30 @@ impl Highs {
             let run_time = self.timer_.borrow().read(0);
             highs_log_user(log_options, info, "HiGHS run time      : %13.2f\n", &[Arg::F(run_time)]);
         }
+    }
+
+    /// `crossover(user_solution)`: IPX crossover from a solution. The
+    /// checks and the set-up are ported; `callCrossover` is IPX (Phase 10).
+    pub fn crossover(&mut self, user_solution: &HighsSolution) -> HighsStatus {
+        let return_status;
+        let opt_rc = self.options_.clone();
+        if self.model_.lp_.is_mip() {
+            highs_log_user(&opt_rc.borrow().log_options, HighsLogType::Error, "Cannot apply crossover to solve MIP\n", &[]);
+            return_status = HighsStatus::Error;
+        } else if self.model_.is_qp() {
+            highs_log_user(&opt_rc.borrow().log_options, HighsLogType::Error, "Cannot apply crossover to solve QP\n", &[]);
+            return_status = HighsStatus::Error;
+        } else {
+            self.clear_solver();
+            self.solution_ = user_solution.clone();
+            // Use IPX crossover to try to form a basic solution
+            // (callCrossover(options_, model_.lp_, basis_, solution_,
+            // model_status_, info_, callback_), then the objective and the
+            // KKT failures)
+            ub::not_ported("crossover (Phase 10)");
+            return HighsStatus::Error;
+        }
+        self.return_from_highs(return_status)
     }
 
     /// `openLogFile(log_file)` (`log_file` is empty by default).

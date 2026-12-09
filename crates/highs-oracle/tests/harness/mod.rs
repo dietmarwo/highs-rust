@@ -398,6 +398,27 @@ pub fn mask_text(d: &[u8]) -> Vec<u8> {
             let line = &out[line_start..];
             let is_report = (line.windows(5).any(|w| w == b" Pr: ") || line.windows(6).any(|w| w == b" Ph1: "))
                 && line.ends_with(b"s");
+            // Stage 8e: an IIS iteration line ("%11d%21d%24s" with the run
+            // time "%.2fs" last), possibly behind a callback prefix
+            let iis_keep: Option<usize> = if is_report {
+                None
+            } else {
+                let body_start = line.iter().rposition(|&c| c == b'|').map(|p| p + 1).unwrap_or(0);
+                let body = &line[body_start..];
+                let tokens: Vec<&[u8]> = body.split(|&c| c == b' ').filter(|t| !t.is_empty()).collect();
+                let digits = |t: &[u8]| !t.is_empty() && t.iter().all(|c| c.is_ascii_digit());
+                let is_iis = body.len() >= 56
+                    && body[0] == b' '
+                    && tokens.len() == 3
+                    && digits(tokens[0])
+                    && digits(tokens[1])
+                    && tokens[2].ends_with(b"s")
+                    && tokens[2].len() >= 5
+                    && tokens[2][tokens[2].len() - 4] == b'.'
+                    && digits(&tokens[2][..tokens[2].len() - 4])
+                    && digits(&tokens[2][tokens[2].len() - 3..tokens[2].len() - 1]);
+                is_iis.then(|| line_start + body_start + body.len() - tokens[2].len())
+            };
             if is_report {
                 if let Some(sp) = line.iter().rposition(|&c| c == b' ') {
                     let tail = &line[sp + 1..line.len() - 1];
@@ -408,6 +429,10 @@ pub fn mask_text(d: &[u8]) -> Vec<u8> {
                         count("simplex user log run time \" %.1fs\"");
                     }
                 }
+            } else if let Some(keep) = iis_keep {
+                out.truncate(keep);
+                out.extend_from_slice(b"#s");
+                count("IIS iteration line run time \"%.2fs\"");
             }
         }
         out.push(d[i]);
