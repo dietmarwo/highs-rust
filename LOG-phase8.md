@@ -397,6 +397,8 @@ In the random programs at 10×, 45,000 calls of this stage are accepted, 9,349 o
 
 **Not reached:** a few messages of the IIS code that need a failed re-solve or the inner callback; most of the ill-conditioning report (behind the presolve stub).
 
+**The 50× run, and one gate fix.** The main session ran the analysis programs at 50× (15,000 programs). Case 13,104 did not match in either width: the reference printed its timer reports (`FactorLevel0-time` to `FactorLevel2-time`, `SimplexInner-time`) and the port did not. The program had set `highs_analysis_level = 511` through the generic option step of stage 8b and then called `feasibilityRelaxation` and `writeIisModel`. That level is outside the gate's domain (stage 8c: only 0 and 1, because the timer reports print wall-clock times with `printf`, which `output_flag` does not hide), but the generator applied the domain only to `run`, `presolve` and `postsolve`. It now applies it also to the three operations of this stage that solve in the object or with its options: `feasibilityRelaxation` (131), `getIis` (134) and `writeIisModel` (147). `getIllConditioning` solves in a fresh object with default options and stays as it was. The port is unchanged. The harness got one more debugging aid from this: with `HIGHS_ORACLE_LOG_TO=<file>`, the port's output goes to `<file>.rust` next to the reference's, for a diff.
+
 **Open for 8e:** the mutation check.
 
 ## Stage 8f: the highs command-line program

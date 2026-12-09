@@ -1286,9 +1286,13 @@ pub(super) fn check_prog_in(what: &str, case: u64, p: &Prog, dir: String) -> ((V
     if let Ok(path) = std::env::var("HIGHS_ORACLE_LOG_TO") {
         // For looking at what the programs report (which branches ran).
         use std::io::Write;
-        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path).unwrap();
         f.write_all(&cpp.2).unwrap();
         f.write_all(&cpp.1).unwrap();
+        // The port's side, next to it (for a diff of the two)
+        let mut g = std::fs::OpenOptions::new().create(true).append(true).open(format!("{}.rust", path)).unwrap();
+        g.write_all(&rust.2).unwrap();
+        g.write_all(&rust.1).unwrap();
     }
     if cpp.0 != rust.0 && std::env::var("HIGHS_ORACLE_SHOW_OP").is_ok() {
         show_differing_op(p, &cpp.0, &rust.0);
@@ -1678,7 +1682,11 @@ impl G8 {
             if !o.log_file.is_empty() && !o.log_file.starts_with(&self.gen_dir) {
                 notes.push("gate: a log file outside the program's directory");
             }
-            if self.run_domain && matches!(op, 72 | 73 | 80) {
+            // run, presolve and postsolve, and the operations of stage 8e that
+            // solve in this object or with its options: feasibilityRelaxation,
+            // getIis and writeIisModel (the timer reports are printf output,
+            // so output_flag does not hide them)
+            if self.run_domain && matches!(op, 72 | 73 | 80 | 131 | 134 | 147) {
                 notes.extend(highs_run::run_domain_notes(&o));
             }
         }
