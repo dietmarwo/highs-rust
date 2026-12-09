@@ -393,7 +393,7 @@ With both fixes, Phases 7 and 8 pass at 1× and the four program runs pass at 50
 | Highs analysis on instances | 10× | 400 | 1.4 GiB |
 | Highs analysis edges | fixed | 11 | |
 
-In the random programs at 10×, 44,000 calls of this stage are accepted, 9,349 of them IIS calls (2,681 leave an IIS), and 19,204 runs, 3,029 of them multi-objective. The rejections: the crossover stub 1,448 and the presolve stub inside ill-conditioning 1,114; the MIP and QP stubs 448; about 2,000 calls outside a function's domain (short arrays, the sparse BTRAN without an invert, H69); and about 250 on hazards (H70, H71, H47, H51, H48). No panic is unexplained.
+In the random programs at 10×, 45,000 calls of this stage are accepted, 9,349 of them IIS calls (2,681 leave an IIS), and 19,204 runs, 3,029 of them multi-objective. The rejections: the crossover stub 1,448 and the presolve stub inside ill-conditioning 1,114; the MIP and QP stubs 448; about 2,000 calls outside a function's domain (short arrays, the sparse BTRAN without an invert, H69); and about 250 on hazards (H70, H71, H47, H51, H48). No panic is unexplained.
 
 **Not reached:** a few messages of the IIS code that need a failed re-solve or the inner callback; most of the ill-conditioning report (behind the presolve stub).
 
