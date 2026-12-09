@@ -983,6 +983,39 @@ fn hvector_edge_programs() -> Vec<Prog> {
 }
 
 #[test]
+fn hvector_reindex_across_block_boundaries() {
+    let values = [0.0, -0.0, f64::NAN, f64::INFINITY, -3.0, 5e-324, 1.0];
+    let mut case = 0;
+    for which in [0, 1] {
+        for size in [0, 3, 4, 5, 15, 16, 17, 31, 32, 33, 63, 64, 65] {
+            for sparse in [false, true] {
+                let entries: Vec<_> = (0..size)
+                    .rev()
+                    .filter(|&i| !sparse || i % 16 == 15)
+                    .collect();
+                let mut p = Prog::default();
+                p.i(0).i(which).i(0).i(size);
+                p.i(10).i(which).i(0).i(entries.len() as i64);
+                for i in entries {
+                    // Exercise the highest bit of a full 64-entry mask.
+                    let value = if i == 63 { -3.0 } else { values[i as usize % values.len()] };
+                    p.i(i).d(value);
+                    if which == 1 {
+                        p.d(0.0);
+                    }
+                }
+                // Compare the known-count call, then force a scan.
+                p.i(5).i(which).i(0);
+                p.i(11).i(which).i(0);
+                p.i(5).i(which).i(0);
+                check("hvector re-index block boundaries", case, 3, &p, 0, |p, _| run_hvector(p));
+                case += 1;
+            }
+        }
+    }
+}
+
+#[test]
 fn hvector_operations_match() {
     let mut g = Gen::new(503);
     let mut t = Tally::default();

@@ -11,6 +11,7 @@ use std::cell::RefCell;
 
 thread_local! {
     static NOTES: RefCell<Option<Vec<&'static str>>> = const { RefCell::new(None) };
+    static EMBED: RefCell<Option<Vec<&'static str>>> = const { RefCell::new(None) };
     /// Notes made outside any `capture`, kept once `collect_outside_capture`
     /// has been called (by a program such as the `highs` binary).
     static OUTSIDE: RefCell<Option<Vec<&'static str>>> = const { RefCell::new(None) };
@@ -19,6 +20,11 @@ thread_local! {
 /// Records that the original's behaviour is undefined here (the hazard
 /// number of `PLAN.md` and a short description).
 pub fn note(what: &'static str) {
+    EMBED.with(|notes| {
+        if let Some(notes) = notes.borrow_mut().as_mut() {
+            notes.push(what);
+        }
+    });
     let captured = NOTES.with(|n| {
         if let Some(v) = n.borrow_mut().as_mut() {
             v.push(what);
@@ -88,9 +94,28 @@ pub fn endless(what: &'static str) {
 
 fn outside(what: &'static str, kind: &str) {
     let capturing = NOTES.with(|n| n.borrow().is_some());
-    if capturing {
+    let embedding = EMBED.with(|notes| notes.borrow().is_some());
+    if capturing && !embedding {
         note(what);
     } else {
         panic!("{kind}: {what}");
     }
+}
+
+// Embedding keeps stubs as immediate unwinds, preserving the behaviour of an
+// unguarded call while retaining ordinary notes even if the operation panics.
+pub(crate) fn observe_embedding<R>(work: impl FnOnce() -> R) -> (R, Vec<&'static str>) {
+    struct Restore(Option<Vec<&'static str>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            EMBED.with(|slot| {
+                *slot.borrow_mut() = self.0.take();
+            });
+        }
+    }
+
+    let _restore = Restore(EMBED.with(|slot| slot.borrow_mut().replace(Vec::new())));
+    let result = work();
+    let notes = EMBED.with(|slot| slot.borrow_mut().take().unwrap_or_default());
+    (result, notes)
 }

@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use highs_rust::cxx::printf::{stdout_write, Arg};
-use highs_rust::cxx::ub;
+use highs_rust::embed::{self, Outside};
 use highs_rust::highs::Highs;
 use highs_rust::io::highs_io::{highs_log_user, HighsLogOptions};
 use highs_rust::lp_data::hconst::{HighsLogType, HighsPresolveStatus};
@@ -222,56 +222,36 @@ fn main() {
         };
         *PANIC_MESSAGE.lock().unwrap_or_else(|e| e.into_inner()) = Some(msg);
     }));
-    ub::collect_outside_capture();
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_highs_main(&argv)));
+    let result = embed::guarded(|| run_highs_main(&argv));
     let _ = std::io::stdout().flush();
     match result {
-        Ok(Exit::Return(code)) | Ok(Exit::Exit(code)) => {
-            let notes = ub::collected_outside_capture();
-            if !notes.is_empty() {
-                let mut seen: Vec<&str> = Vec::new();
-                for n in notes {
-                    if !seen.contains(&n) {
-                        seen.push(n);
-                        eprintln!("outside the ported domain: {n}");
-                    }
-                }
-                finish(4);
-            }
-            finish(code)
-        }
+        Ok(Exit::Return(code)) | Ok(Exit::Exit(code)) => finish(code),
         Ok(Exit::CliNotPorted(what)) => {
             eprintln!("not ported yet: {what}");
             finish(2)
         }
-        Err(_) => {
-            let msg = PANIC_MESSAGE.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
-            let (text, location) = msg.split_once('\u{0}').unwrap_or((msg.as_str(), ""));
-            if let Some(what) = text.strip_prefix("not yet ported: ") {
-                eprintln!("not ported yet: {what}");
-                finish(3)
-            }
-            if let Some(what) = text.strip_prefix("the original does not end: ") {
-                eprintln!("outside the ported domain: the original does not end: {what}");
-                finish(4)
-            }
-            // A note of undefined behaviour in the original, and then a panic:
-            // from the note on the original's run is not defined, and the port
-            // stops where the original reads or writes out of range (H52: the
-            // dual LP is unscaled with the primal's scale factors). That is
-            // outside the ported domain, as it is in the gate of the API.
-            let notes = ub::collected_outside_capture();
-            if !notes.is_empty() {
-                let mut seen: Vec<&str> = Vec::new();
-                for n in notes {
-                    if !seen.contains(&n) {
-                        seen.push(n);
-                        eprintln!("outside the ported domain: {n}");
-                    }
+        Err(Outside::NotPorted(what)) => {
+            eprintln!("not ported yet: {what}");
+            finish(3)
+        }
+        Err(Outside::Endless(what)) => {
+            eprintln!("outside the ported domain: the original does not end: {what}");
+            finish(4)
+        }
+        Err(Outside::Undefined(notes)) => {
+            let mut seen: Vec<&str> = Vec::new();
+            for note in notes {
+                if !seen.contains(&note) {
+                    seen.push(note);
+                    eprintln!("outside the ported domain: {note}");
                 }
-                finish(4)
             }
-            eprintln!("internal error: {text} at {location}");
+            finish(4)
+        }
+        Err(error) => {
+            let msg = PANIC_MESSAGE.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
+            let (_, location) = msg.split_once('\u{0}').unwrap_or((msg.as_str(), ""));
+            eprintln!("internal error: {error} at {location}");
             finish(101)
         }
     }

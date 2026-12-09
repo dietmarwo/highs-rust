@@ -6,6 +6,7 @@ An exact, layer-by-layer Rust port of the [HiGHS](https://github.com/ERGO-Code/H
 - [docs/completion-plan.md](docs/completion-plan.md): the plan for Phases 9–15, with the order after Phase 8
 - [docs/implementation-context.md](docs/implementation-context.md): what the port contains, its public API, where it stops, a first speed measurement, and how to embed it
 - [docs/lp-ip-craft-plan.md](docs/lp-ip-craft-plan.md): how LP-IP-craft takes the port up, step by step
+- [docs/performance/kernel-campaign-60-log.md](docs/performance/kernel-campaign-60-log.md): the first kernel performance campaign (60 trials; two kept). Speed changes must keep every result identical to the reference, so they pass the same gates.
 - [LOG-phases-2-4.md](LOG-phases-2-4.md): work log for Phases 2–4
 - [LOG-phase5.md](LOG-phase5.md): work log for Phase 5
 - [LOG-phase6.md](LOG-phase6.md): work log for Phase 6
