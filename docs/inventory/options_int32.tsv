@@ -1,0 +1,167 @@
+0	3	presolve	0	Presolve: "off", "choose" or "on"	choose		
+1	3	solver	0	LP/QP solver: "choose", "simplex", "ipm", "ipx", "hipo", "pdlp", "qpasm" or "hipdlp", 	choose		
+2	3	parallel	0	Parallel: "off", "choose" or "on"	choose		
+3	1	threads	0	Maximum number of threads used by HiGHS (0: automatic)	0	0	2147483647
+4	3	run_crossover	0	Run IPM crossover: "off", "choose" or "on"	on		
+5	2	time_limit	0	Time limit (seconds)	7ff0000000000000	0000000000000000	7ff0000000000000
+6	3	ranging	0	Compute cost, bound, RHS and basic solution ranging: "off" or "on"	off		
+7	2	infinite_cost	0	Limit on |cost coefficient|: values greater than or equal to this will be treated as infinite	4415af1d78b58c40	430c6bf526340000	7ff0000000000000
+8	2	infinite_bound	0	Limit on |variable/constraint bound|: values greater than or equal to this will be treated as infinite	4415af1d78b58c40	430c6bf526340000	7ff0000000000000
+9	2	small_matrix_value	0	Lower limit on |matrix entries|: values less than or equal to this will be treated as zero	3e112e0be826d695	3d719799812dea11	7ff0000000000000
+10	2	large_matrix_value	0	Upper limit on |matrix entries|: values greater than or equal to this will be treated as infinite	430c6bf526340000	3ff0000000000000	7ff0000000000000
+11	2	kkt_tolerance	0	If changed from its default value, this tolerance is used for all feasibility and optimality (KKT) measures	3e7ad7f29abcaf48	3ddb7cdfd9d7bdbb	7ff0000000000000
+12	2	primal_feasibility_tolerance	0	Primal feasibility tolerance	3e7ad7f29abcaf48	3ddb7cdfd9d7bdbb	7ff0000000000000
+13	2	dual_feasibility_tolerance	0	Dual feasibility tolerance	3e7ad7f29abcaf48	3ddb7cdfd9d7bdbb	7ff0000000000000
+14	2	primal_residual_tolerance	0	Primal residual tolerance	3e7ad7f29abcaf48	3ddb7cdfd9d7bdbb	7ff0000000000000
+15	2	dual_residual_tolerance	0	Dual residual tolerance	3e7ad7f29abcaf48	3ddb7cdfd9d7bdbb	7ff0000000000000
+16	2	optimality_tolerance	0	Optimality tolerance	3e7ad7f29abcaf48	3ddb7cdfd9d7bdbb	7ff0000000000000
+17	2	objective_bound	0	Objective bound for termination of the dual simplex solver	7ff0000000000000	fff0000000000000	7ff0000000000000
+18	2	objective_target	0	Objective target for termination of the MIP solver	fff0000000000000	fff0000000000000	7ff0000000000000
+19	1	random_seed	0	Random seed used in HiGHS	0	0	2147483647
+20	1	user_objective_scale	0	Exponent of power-of-two objective scaling for model	0	-2147483647	2147483647
+21	1	user_bound_scale	0	Exponent of power-of-two bound scaling for model	0	-2147483647	2147483647
+22	1	highs_debug_level	1	Debugging level in HiGHS	0	0	3
+23	1	highs_analysis_level	1	Analysis level in HiGHS	0	0	511
+24	1	solver_select_strategy	0	Strategy for automatic LP solver selection when solver is "choose" and, for LPs without a basis in the MIP solver, when mip_lp_solver is "choose": 0 => Simplex only; 1 => Fitted model on columns, rows and nonzeros; 2 => Fitted model on ranked features	0	0	8
+25	0	solver_select_require_basis	1	Require a basis from automatic solver selection: simplex is used if the selected IPM solver doesn't yield one or reaches its iteration limit	0		
+26	1	simplex_strategy	0	Strategy for simplex solver 0 => Choose; 1 => Dual (serial); 2 => Dual (SIP); 3 => Dual (PAMI); 4 => Primal	1	0	4
+27	1	simplex_scale_strategy	0	Simplex scaling strategy: off / choose / equilibration (default) / forced equilibration / max value (0/1/2/3/4)	2	0	4
+28	1	simplex_crash_strategy	1	Strategy for simplex crash: off / LTSSF / Bixby (0/1/2)	0	0	9
+29	1	simplex_dual_edge_weight_strategy	0	Strategy for simplex dual edge weights: Choose / Dantzig / Devex / Steepest Edge (-1/0/1/2)	-1	-1	2
+30	1	simplex_primal_edge_weight_strategy	0	Strategy for simplex primal edge weights: Choose / Dantzig / Devex / Steepest Edge (-1/0/1/2)	-1	-1	2
+31	1	simplex_iteration_limit	0	Iteration limit for simplex solver when solving LPs, but not subproblems in the MIP solver	2147483647	0	2147483647
+32	1	simplex_update_limit	0	Limit on the number of simplex UPDATE operations	5000	0	2147483647
+33	1	simplex_min_concurrency	1	Minimum level of concurrency in parallel simplex	1	1	8
+34	1	simplex_max_concurrency	0	Maximum level of concurrency in parallel simplex	8	1	8
+35	1	simplex_callback_frequency	0	Frequency of the (per-iteration) simplex callback	100	1	2147483647
+36	0	output_flag	0	Enables or disables solver output	1		
+37	0	log_to_console	0	Enables or disables console logging	1		
+38	0	timeless_log	1	Suppression of time-based data in logging	0		
+39	3	log_file	0	Log file			
+40	0	write_model_to_file	0	Write the model to a file	0		
+41	0	write_presolved_model_to_file	0	Write the presolved model to a file	0		
+42	0	write_solution_to_file	0	Write the primal and dual solution to a file	0		
+43	1	write_solution_style	0	Style of solution file (raw = computer-readable, pretty = human-readable): -1 => HiGHS old raw (deprecated); 0 => HiGHS raw; 1 => HiGHS pretty; 2 => Glpsol raw; 3 => Glpsol pretty; 4 => HiGHS sparse raw; 5 => HiGHS partial raw	0	-1	5
+44	1	glpsol_cost_row_location	0	Location of cost row for Glpsol file: -2 => Last; -1 => None; 0 => None if empty, otherwise data file location; 1 <= n <= num_row => Location n; n > num_row => Last	0	-2	2147483647
+45	0	icrash	1	Run iCrash	0		
+46	0	icrash_dualize	1	Dualize strategy for iCrash	0		
+47	3	icrash_strategy	1	Strategy for iCrash	ICA		
+48	2	icrash_starting_weight	1	iCrash starting weight	3f50624dd2f1a9fc	3ddb7cdfd9d7bdbb	4a511b0ec57e649a
+49	1	icrash_iterations	1	iCrash iterations	30	0	200
+50	1	icrash_approx_iter	1	iCrash approximate minimization iterations	50	0	100
+51	0	icrash_exact	1	Exact subproblem solution for iCrash	0		
+52	0	icrash_breakpoints	1	Exact subproblem solution for iCrash	0		
+53	3	read_solution_file	0	Read solution file			
+54	3	read_basis_file	0	Read basis file			
+55	3	write_model_file	0	Write model file			
+56	3	solution_file	0	Write solution file			
+57	3	write_basis_file	0	Write basis file			
+58	3	write_presolved_model_file	0	Write presolved model file			
+59	3	write_iis_model_file	0	Write IIS model file			
+60	1	presolve_mode	0	Presolve mode 0 => default; 1 => initial sweep; 2 => light; 3 => full	0	0	3
+61	0	mip_detect_symmetry	0	Whether MIP symmetry should be detected	1		
+62	0	mip_allow_restart	0	Whether MIP restart is permitted	1		
+63	1	mip_max_nodes	0	MIP solver max number of nodes	2147483647	0	2147483647
+64	1	mip_max_stall_nodes	0	MIP solver max number of nodes where estimate is above cutoff bound	2147483647	0	2147483647
+65	1	mip_max_start_nodes	0	MIP solver max number of nodes when completing a partial MIP start	500	0	2147483647
+66	0	mip_improving_solution_save	0	Whether improving MIP solutions should be saved	0		
+67	0	mip_improving_solution_report_sparse	0	Whether improving MIP solutions should be reported in sparse format	0		
+68	3	mip_improving_solution_file	0	File for reporting improving MIP solutions: not reported for an empty string \\"\\"			
+69	0	mip_root_presolve_only	0	Whether MIP presolve is only applied at the root node	0		
+70	1	mip_lifting_for_probing	0	Level of lifting for probing that is used	-1	-1	2147483647
+71	1	mip_max_leaves	0	MIP solver max number of leaf nodes	2147483647	0	2147483647
+72	1	mip_max_improving_sols	0	Limit on the number of improving solutions found to stop the MIP solver prematurely	2147483647	1	2147483647
+73	1	mip_lp_age_limit	0	Maximal age of dynamic LP rows before they are removed from the LP relaxation in the MIP solver	10	0	32767
+74	1	mip_pool_age_limit	0	Maximal age of rows in the MIP solver cutpool before they are deleted	30	0	1000
+75	1	mip_pool_soft_limit	0	Soft limit on the number of rows in the MIP solver cutpool for dynamic age adjustment	10000	1	2147483647
+76	1	mip_pscost_minreliable	0	Minimal number of observations before MIP solver pseudo costs are considered reliable	8	0	2147483647
+77	1	mip_min_cliquetable_entries_for_parallelism	0	Minimal number of entries in the MIP solver cliquetable before neighbourhood queries of the conflict graph use parallel processing	100000	0	2147483647
+78	1	mip_report_level	1	MIP solver reporting level	1	0	2
+79	2	mip_feasibility_tolerance	0	MIP integrality tolerance	3eb0c6f7a0b5ed8d	3ddb7cdfd9d7bdbb	7ff0000000000000
+80	2	mip_heuristic_effort	0	Effort spent for MIP heuristics	3fa999999999999a	0000000000000000	3ff0000000000000
+81	0	mip_heuristic_run_feasibility_jump	0	Use the feasibility jump heuristic	1		
+82	0	mip_heuristic_run_rins	0	Use the RINS heuristic	1		
+83	0	mip_heuristic_run_rens	0	Use the RENS heuristic	1		
+84	0	mip_heuristic_run_root_reduced_cost	0	Use the rootReducedCost heuristic	1		
+85	0	mip_heuristic_run_zi_round	0	Use the ZI Round heuristic	0		
+86	0	mip_heuristic_run_shifting	0	Use the Shifting heuristic	0		
+87	0	mip_find_analytic_centre	0	Compute the analytic centre at the root node. If false, centre-based variable fixing and the central rounding heuristic are not used	1		
+88	0	mip_allow_cut_separation_at_nodes	0	Whether cut separation at nodes other than the root node is permitted	1		
+89	2	mip_rel_gap	0	Tolerance on relative gap, |ub-lb|/|ub|, to determine whether optimality has been reached for a MIP instance	3f1a36e2eb1c432d	0000000000000000	7ff0000000000000
+90	2	mip_abs_gap	0	Tolerance on absolute gap of MIP, |ub-lb|, to determine whether optimality has been reached for a MIP instance	3eb0c6f7a0b5ed8d	0000000000000000	7ff0000000000000
+91	2	mip_min_logging_interval	0	MIP minimum logging interval	4014000000000000	0000000000000000	7ff0000000000000
+92	3	mip_lp_solver	0	MIP LP solver: "choose", "simplex", "ipm", "ipx" or "hipo". Only "choose" allows solver_select_strategy to act	choose		
+93	3	mip_ipm_solver	0	MIP IPM solver: "choose", "ipx" or "hipo"	choose		
+94	2	ipm_optimality_tolerance	0	IPM optimality tolerance	3e45798ee2308c3a	3d719799812dea11	7ff0000000000000
+95	0	mip_search_simulate_concurrency	0	Simulate MIP search concurrency on a single thread	0		
+96	1	ipm_iteration_limit	0	Iteration limit for IPM solver	2147483647	0	2147483647
+97	3	hipo_system	0	HiPO Newton system: "choose", "augmented" or "normaleq"	choose		
+98	3	hipo_parallel_type	0	HiPO parallelism: "tree", "node", "both" or "choose"	choose		
+99	1	hipo_parallel_force	0	Bit mask to force parallel techniques in HiPO	0	0	1023
+100	1	hipo_parallel_forbid	0	Bit mask to forbid parallel techniques in HiPO	0	0	1023
+101	3	hipo_ordering	0	HiPO matrix reordering: "choose", "metis", "amd" or "rcm"	choose		
+102	3	hipo_factor	0	HiPO matrix factorisation: "choose", "multifrontal" or "uplooking"	choose		
+103	1	hipo_block_size	0	Block size for dense linear algebra within HiPO	128	0	2147483647
+104	0	hipo_stop_if_no_memory	1	Stop HiPO if its predicted memory use exceeds what is available	0		
+105	0	hipo_serial_blas	0	Force OpenBLAS to run in serial when used by HiPO. This setting is process-wide, so affects any other use of OpenBLAS	1		
+106	1	pdlp_iteration_limit	0	Iteration limit for PDLP solver	2147483647	0	2147483647
+107	1	pdlp_scaling_mode	0	Scaling mode for PDLP solver (default = 5): 1 => Ruiz; 2 => L2; 4 => PC	5	0	7
+108	1	pdlp_ruiz_iterations	0	Number of Ruiz scaling iteraitons for PDLP solver	10	0	2147483647
+109	1	pdlp_restart_strategy	0	Restart strategy for PDLP solver: 0 => off; 1 => fixed; 2 => adaptive; 3 => Halpern	2	0	3
+110	1	pdlp_cupdlpc_restart_method	0	Restart mode for cuPDLP-C solver: 0 => none; 1 => GPU (default); 2 => CPU 	1	0	2
+111	1	pdlp_step_size_strategy	0	Step size strategy for PDLP solver: 0 => fixed; 1 => adaptive; 2 => Malitsky-Pock; 3 => PID	1	0	3
+112	2	pdlp_optimality_tolerance	0	PDLP optimality tolerance	3e7ad7f29abcaf48	3ddb7cdfd9d7bdbb	7ff0000000000000
+113	0	test_qp_oracle	0	Use an oracle for the QP Hessian	0		
+114	0	qp_allow_hot_start	0	Allow the active set QP solver to hot start	0		
+115	1	qp_iteration_limit	0	Iteration limit for the active set QP solver	2147483647	0	2147483647
+116	1	qp_nullspace_limit	0	Nullspace limit for the active set QP solver	4000	0	2147483647
+117	2	qp_regularization_value	0	Regularization value added to the Hessian in the active set QP solver	3e7ad7f29abcaf48	0000000000000000	7ff0000000000000
+118	1	iis_strategy	0	Strategy for IIS calculation: 0 => Light test; 1 => Try dual ray; 2 => Try elastic LP; 4 => Find true IIS; 8 => Prioritise columns; 16 => Find relaxation IIS for MIP	0	0	31
+119	2	iis_time_limit	0	Time limit for computing IIS (seconds)	7ff0000000000000	0000000000000000	7ff0000000000000
+120	0	blend_multi_objectives	0	Blend multiple objectives or apply lexicographically	1		
+121	1	log_dev_level	1	Output development messages: 0 => none; 1 => info; 2 => detailed; 3 => verbose	0	0	3
+122	0	log_githash	1	Log the githash	1		
+123	0	solve_relaxation	1	Solve the relaxation of discrete model components	0		
+124	0	allow_unbounded_or_infeasible	1	Allow ModelStatus::kUnboundedOrInfeasible	0		
+125	0	use_implied_bounds_from_presolve	1	Use relaxed implied bounds from presolve: redundant option!	0		
+126	0	lp_presolve_requires_basis_postsolve	1	Prevents LP presolve steps for which postsolve cannot maintain a basis: redundant option!	1		
+127	0	mps_parser_type_free	1	Use the free format MPS file reader	1		
+128	0	use_warm_start	1	Use any warm start that is available	1		
+129	0	write_matrix_image	1	Write an image of the constraint matrix to a file	0		
+130	0	write_hessian_image	1	Write an image of the Hessian to a file	0		
+131	1	keep_n_rows	1	For multiple N-rows in MPS files: delete rows / delete entries / keep rows (-1/0/1)	-1	-1	1
+132	1	cost_scale_factor	1	Scaling factor for costs	0	-20	20
+133	1	allowed_matrix_scale_factor	1	Largest power-of-two factor permitted when scaling the constraint matrix	20	0	30
+134	1	allowed_cost_scale_factor	1	Largest power-of-two factor permitted when scaling the costs	0	0	20
+135	1	ipx_dualize_strategy	1	Strategy for dualizing before IPX	2	-1	3
+136	1	simplex_dualize_strategy	1	Strategy for dualizing before simplex	-1	-1	1
+137	1	simplex_permute_strategy	1	Strategy for permuting before simplex	-1	-1	1
+138	1	max_dual_simplex_cleanup_level	1	Max level of dual simplex cleanup	1	0	2147483647
+139	1	max_dual_simplex_phase1_cleanup_level	1	Max level of dual simplex phase 1 cleanup	2	0	2147483647
+140	1	simplex_price_strategy	1	Strategy for PRICE in simplex	3	0	3
+141	1	simplex_unscaled_solution_strategy	1	Strategy for solving unscaled LP in simplex	1	0	2
+142	0	no_unnecessary_rebuild_refactor	1	No unnecessary refactorization on simplex rebuild	1		
+143	2	rebuild_refactor_solution_error_tolerance	1	Tolerance on solution error when considering refactorization on simplex rebuild	3e45798ee2308c3a	fff0000000000000	7ff0000000000000
+144	2	dual_steepest_edge_weight_error_tolerance	1	Tolerance on dual steepest edge weight errors	7ff0000000000000	0000000000000000	7ff0000000000000
+145	2	dual_steepest_edge_weight_log_error_threshold	1	Threshold on dual steepest edge weight errors for Devex switch	4024000000000000	3ff0000000000000	7ff0000000000000
+146	2	dual_simplex_cost_perturbation_multiplier	1	Dual simplex cost perturbation multiplier: 0 => no perturbation	3ff0000000000000	0000000000000000	7ff0000000000000
+147	2	primal_simplex_bound_perturbation_multiplier	1	Primal simplex bound perturbation multiplier: 0 => no perturbation	3ff0000000000000	0000000000000000	7ff0000000000000
+148	2	dual_simplex_pivot_growth_tolerance	1	Dual simplex pivot growth tolerance	3e112e0be826d695	3d719799812dea11	7ff0000000000000
+149	2	presolve_pivot_threshold	1	Matrix factorization pivot threshold for substitutions in presolve	3f847ae147ae147b	3f4a36e2eb1c432d	3fe0000000000000
+150	1	presolve_reduction_limit	1	Limit on number of presolve reductions -1 => no limit	-1	-1	2147483647
+151	1	restart_presolve_reduction_limit	1	Limit on number of further presolve reductions on restart in MIP solver -1 => no limit, otherwise, must be positive	-1	-1	2147483647
+152	1	presolve_rule_off	1	Bit mask of presolve rules that are not allowed	0	0	2147483647
+153	1	presolve_rule_test	1	Presolve rule to test - DEV only!	0	0	23
+154	0	presolve_rule_logging	1	Log effectiveness of presolve rules for LP	0		
+155	0	presolve_remove_slacks	1	Remove slacks after presolve: redundant option!	0		
+156	0	presolve_fm_obj_reformulation	1	Fourier-Motzkin objective reformulation	0		
+157	1	presolve_substitution_maxfillin	1	Maximal fillin allowed for substitutions in presolve	10	0	2147483647
+158	2	factor_pivot_threshold	1	Matrix factorization pivot threshold	3fb999999999999a	3f4a36e2eb1c432d	3fe0000000000000
+159	2	factor_pivot_tolerance	1	Matrix factorization pivot tolerance	3ddb7cdfd9d7bdbb	0000000000000000	3ff0000000000000
+160	2	start_crossover_tolerance	1	Tolerance to be satisfied before IPM crossover will start	3e45798ee2308c3a	3d719799812dea11	7ff0000000000000
+161	0	use_original_HFactor_logic	1	Use original HFactor logic for sparse vs hyper-sparse TRANs	1		
+162	0	less_infeasible_DSE_check	1	Check whether LP is candidate for LiDSE	1		
+163	0	less_infeasible_DSE_choose_row	1	Use LiDSE if LP has right properties	1		
+164	0	run_centring	1	Perform centring steps or not	0		
+165	1	max_centring_steps	1	Maximum number of steps to use (default = 5) when computing the analytic centre	5	0	2147483647
+166	2	centring_ratio_tolerance	1	Centring stops when the ratio max(x_j*s_j) / min(x_j*s_j) is below this tolerance (default = 100)	4059000000000000	0000000000000000	7ff0000000000000

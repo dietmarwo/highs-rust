@@ -1,0 +1,6 @@
+# The C++ original that the port must reproduce. build.rs refuses to build the
+# oracle if upstream/HiGHS is checked out at any other commit.
+repository = "https://github.com/ERGO-Code/HiGHS"
+tag = "v1.16.1"
+commit = "ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da"
+date = "2026-12-02"

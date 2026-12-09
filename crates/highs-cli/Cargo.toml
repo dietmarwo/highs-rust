@@ -1,0 +1,21 @@
+[package]
+name = "highs-cli"
+description = "The `highs` command-line program of the HiGHS port (upstream app/RunHighs.cpp)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "highs"
+path = "src/main.rs"
+
+[features]
+# Passed through to the library: HighsInt becomes i64 (HIGHSINT64=ON).
+highsint64 = ["highs-rust/highsint64"]
+# Passed through to the library: compressed input (ZLIB=ON).
+zlib = ["highs-rust/zlib"]
+
+[dependencies]
+highs-rust = { path = "../highs-rust" }

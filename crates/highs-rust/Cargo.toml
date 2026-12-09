@@ -1,0 +1,15 @@
+[package]
+name = "highs-rust"
+description = "Exact layer-by-layer Rust port of the HiGHS optimization suite (work in progress)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# Mirrors the HIGHSINT64 CMake option of the original: HighsInt becomes i64.
+highsint64 = []
+# Mirrors the ZLIB CMake option: compressed input through zstr (Phase 4).
+zlib = []
+
+[dependencies]

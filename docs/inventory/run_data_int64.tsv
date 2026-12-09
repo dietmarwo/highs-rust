@@ -1,0 +1,7 @@
+1	presolved_model_num_col	Number of columns in presolved model	0	0	16
+1	presolved_model_num_row	Number of rows in presolved model	0	0	24
+1	presolved_model_num_nz	Number of nonzeros in presolved model	0	0	32
+1	num_simplex_iterations_after_postsolve	Number of simplex iterations after postsolve	0	0	40
+2	presolve_time	Presolve time	0	0000000000000000	48
+2	solve_time	Solve time	0	0000000000000000	56
+2	postsolve_time	Postsolve time	0	0000000000000000	64

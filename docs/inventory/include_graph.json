@@ -1,0 +1,2397 @@
+{
+ "Highs.h": [
+  "lp_data/HighsCallback.h",
+  "lp_data/HighsIis.h",
+  "lp_data/HighsLpUtils.h",
+  "lp_data/HighsRanging.h",
+  "lp_data/HighsRunData.h",
+  "lp_data/HighsSolutionDebug.h",
+  "model/HighsModel.h",
+  "presolve/ICrash.h",
+  "presolve/PresolveComponent.h"
+ ],
+ "HighsExternalDeps.cpp": [
+  "HighsExternalDeps.h"
+ ],
+ "HighsExternalApi.cpp": [
+  "HighsExternalApi.h"
+ ],
+ "HighsExternalDeps.h": [],
+ "HighsExternalApi.h": [
+  "HighsExternalDeps.h",
+  "io/HighsIO.h",
+  "lp_data/HighsStatus.h",
+  "util/HighsDynamicLibrary.h",
+  "util/HighsType.h",
+  "util/stringutil.h"
+ ],
+ "model/HighsHessian.cpp": [
+  "model/HighsHessian.h",
+  "model/HighsHessianUtils.h",
+  "util/HighsMatrixUtils.h",
+  "util/HighsRandom.h"
+ ],
+ "model/HighsModel.h": [
+  "lp_data/HighsLp.h",
+  "model/HighsHessian.h"
+ ],
+ "model/HighsHessianUtils.h": [
+  "lp_data/HighsOptions.h",
+  "lp_data/HighsStatus.h",
+  "model/HighsHessian.h"
+ ],
+ "model/HighsHessianUtils.cpp": [
+  "lp_data/HighsModelUtils.h",
+  "model/HighsHessianUtils.h",
+  "util/HighsMatrixUtils.h",
+  "util/HighsSort.h"
+ ],
+ "model/HighsHessian.h": [
+  "lp_data/HConst.h",
+  "util/HighsCDouble.h",
+  "util/HighsUtils.h"
+ ],
+ "model/HighsModel.cpp": [
+  "model/HighsModel.h"
+ ],
+ "pdlp/HiPdlpWrapper.cpp": [
+  "pdlp/HiPdlpWrapper.h",
+  "pdlp/cupdlp/cupdlp_utils.h",
+  "pdlp/hipdlp/logger.hpp",
+  "pdlp/hipdlp/pdhg.hpp",
+  "pdlp/hipdlp/restart.hpp"
+ ],
+ "pdlp/HiPdlpWrapper.h": [
+  "lp_data/HighsSolution.h"
+ ],
+ "pdlp/CupdlpWrapper.h": [
+  "lp_data/HighsSolution.h",
+  "pdlp/cupdlp/cupdlp.h"
+ ],
+ "pdlp/CupdlpWrapper.cpp": [
+  "pdlp/CupdlpWrapper.h"
+ ],
+ "pdlp/HiPdlpTimer.h": [],
+ "pdlp/hipdlp/pdhg_kernels.hpp": [
+  "pdlp/hipdlp/gpu_backend.hpp"
+ ],
+ "pdlp/hipdlp/gpu_backend.hpp": [],
+ "pdlp/hipdlp/pdlp_gpu_debug.hpp": [],
+ "pdlp/hipdlp/linalg.hpp": [
+  "Highs.h"
+ ],
+ "pdlp/hipdlp/restart.hpp": [
+  "pdlp/hipdlp/defs.hpp",
+  "pdlp/hipdlp/scaling.hpp",
+  "pdlp/hipdlp/solver_results.hpp"
+ ],
+ "pdlp/hipdlp/solver_results.hpp": [],
+ "pdlp/hipdlp/pdhg.hpp": [
+  "lp_data/HighsCallback.h",
+  "pdlp/HiPdlpTimer.h",
+  "pdlp/hipdlp/gpu_backend.hpp",
+  "pdlp/hipdlp/linalg.hpp",
+  "pdlp/hipdlp/logger.hpp",
+  "pdlp/hipdlp/restart.hpp",
+  "pdlp/hipdlp/scaling.hpp",
+  "pdlp/hipdlp/solver_results.hpp"
+ ],
+ "pdlp/hipdlp/logger.hpp": [
+  "pdlp/hipdlp/restart.hpp",
+  "pdlp/hipdlp/solver_results.hpp"
+ ],
+ "pdlp/hipdlp/defs.hpp": [
+  "Highs.h"
+ ],
+ "pdlp/hipdlp/scaling.hpp": [
+  "Highs.h",
+  "pdlp/cupdlp/cupdlp_utils.h",
+  "pdlp/hipdlp/defs.hpp"
+ ],
+ "pdlp/cupdlp/cupdlp_linalg.h": [
+  "pdlp/cupdlp/cupdlp_defs.h",
+  "pdlp/cupdlp/cupdlp_utils.h"
+ ],
+ "pdlp/cupdlp/cupdlp_scaling.h": [
+  "pdlp/cupdlp/cupdlp_defs.h",
+  "pdlp/cupdlp/glbopts.h"
+ ],
+ "pdlp/cupdlp/cupdlp_restart.h": [
+  "pdlp/cupdlp/cupdlp_defs.h",
+  "pdlp/cupdlp/cupdlp_linalg.h",
+  "pdlp/cupdlp/cupdlp_proj.h",
+  "pdlp/cupdlp/cupdlp_step.h",
+  "pdlp/cupdlp/cupdlp_utils.h",
+  "pdlp/cupdlp/glbopts.h"
+ ],
+ "pdlp/cupdlp/cupdlp_step.c": [
+  "pdlp/cupdlp/cupdlp_defs.h",
+  "pdlp/cupdlp/cupdlp_linalg.h",
+  "pdlp/cupdlp/cupdlp_proj.h",
+  "pdlp/cupdlp/cupdlp_solver.h",
+  "pdlp/cupdlp/cupdlp_step.h",
+  "pdlp/cupdlp/cupdlp_utils.h",
+  "pdlp/cupdlp/glbopts.h"
+ ],
+ "pdlp/cupdlp/glbopts.h": [],
+ "pdlp/cupdlp/cupdlp_scaling.c": [
+  "pdlp/cupdlp/cupdlp_linalg.h",
+  "pdlp/cupdlp/cupdlp_scaling.h",
+  "pdlp/cupdlp/cupdlp_utils.h"
+ ],
+ "pdlp/cupdlp/cupdlp_proj.h": [
+  "pdlp/cupdlp/cupdlp_defs.h",
+  "pdlp/cupdlp/glbopts.h"
+ ],
+ "pdlp/cupdlp/cupdlp_step.h": [
+  "pdlp/cupdlp/cupdlp_defs.h",
+  "pdlp/cupdlp/glbopts.h"
+ ],
+ "pdlp/cupdlp/cupdlp_proj.c": [
+  "pdlp/cupdlp/cupdlp_defs.h",
+  "pdlp/cupdlp/cupdlp_linalg.h",
+  "pdlp/cupdlp/cupdlp_proj.h",
+  "pdlp/cupdlp/cupdlp_restart.h",
+  "pdlp/cupdlp/cupdlp_solver.h",
+  "pdlp/cupdlp/cupdlp_step.h",
+  "pdlp/cupdlp/cupdlp_utils.h",
+  "pdlp/cupdlp/glbopts.h"
+ ],
+ "pdlp/cupdlp/cupdlp_solver.h": [
+  "pdlp/cupdlp/cupdlp_defs.h",
+  "pdlp/cupdlp/glbopts.h"
+ ],
+ "pdlp/cupdlp/cupdlp_linalg.c": [
+  "pdlp/cupdlp/cupdlp_linalg.h"
+ ],
+ "pdlp/cupdlp/cupdlp_defs.h": [
+  "pdlp/cupdlp/glbopts.h"
+ ],
+ "pdlp/cupdlp/cupdlp.h": [
+  "pdlp/cupdlp/cupdlp_defs.h",
+  "pdlp/cupdlp/cupdlp_linalg.h",
+  "pdlp/cupdlp/cupdlp_proj.h",
+  "pdlp/cupdlp/cupdlp_restart.h",
+  "pdlp/cupdlp/cupdlp_scaling.h",
+  "pdlp/cupdlp/cupdlp_solver.h",
+  "pdlp/cupdlp/cupdlp_step.h",
+  "pdlp/cupdlp/cupdlp_utils.h",
+  "pdlp/cupdlp/glbopts.h"
+ ],
+ "pdlp/cupdlp/cupdlp_solver.c": [
+  "pdlp/cupdlp/cupdlp_defs.h",
+  "pdlp/cupdlp/cupdlp_linalg.h",
+  "pdlp/cupdlp/cupdlp_proj.h",
+  "pdlp/cupdlp/cupdlp_restart.h",
+  "pdlp/cupdlp/cupdlp_solver.h",
+  "pdlp/cupdlp/cupdlp_step.h",
+  "pdlp/cupdlp/cupdlp_utils.h",
+  "pdlp/cupdlp/glbopts.h"
+ ],
+ "pdlp/cupdlp/cupdlp_utils.c": [
+  "pdlp/cupdlp/cupdlp_linalg.h",
+  "pdlp/cupdlp/cupdlp_utils.h",
+  "pdlp/cupdlp/glbopts.h"
+ ],
+ "pdlp/cupdlp/cupdlp_utils.h": [
+  "pdlp/cupdlp/cupdlp_defs.h"
+ ],
+ "pdlp/cupdlp/cupdlp_restart.c": [
+  "pdlp/cupdlp/cupdlp_restart.h"
+ ],
+ "pdlp/cupdlp/cuda/test_cuda_linalg.c": [],
+ "pdlp/cupdlp/cuda/test_cublas.c": [],
+ "ipm/IpxWrapper.h": [
+  "ipm/IpxSolution.h",
+  "ipm/hipo/ipm/Solver.h",
+  "ipm/ipx/ipx_status.h",
+  "ipm/ipx/lp_solver.h",
+  "lp_data/HighsQpSolverObject.h",
+  "lp_data/HighsSolution.h"
+ ],
+ "ipm/IpxSolution.h": [
+  "util/HighsType.h"
+ ],
+ "ipm/IpxWrapper.cpp": [
+  "HighsExternalApi.h",
+  "ipm/IpxWrapper.h",
+  "lp_data/HighsOptions.h",
+  "lp_data/HighsSolution.h",
+  "util/stringutil.h"
+ ],
+ "ipm/hipo/ipm/IpmData.cpp": [
+  "ipm/hipo/ipm/IpmData.h"
+ ],
+ "ipm/hipo/ipm/Solver.cpp": [
+  "ipm/IpxWrapper.h",
+  "ipm/hipo/auxiliary/Logger.h",
+  "ipm/hipo/ipm/Solver.h",
+  "ipm/hipo/ipm/UpLookingSolver.h",
+  "lp_data/HighsSolution.h",
+  "parallel/HighsParallel.h"
+ ],
+ "ipm/hipo/ipm/FactorHighsSolver.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/factorhighs/FactorHighs.h",
+  "ipm/hipo/ipm/Control.h",
+  "ipm/hipo/ipm/Info.h",
+  "ipm/hipo/ipm/IpmData.h",
+  "ipm/hipo/ipm/KktMatrix.h",
+  "ipm/hipo/ipm/LinearSolver.h",
+  "ipm/hipo/ipm/Model.h"
+ ],
+ "ipm/hipo/ipm/Iterate.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/ipm/Info.h",
+  "ipm/hipo/ipm/IpmData.h",
+  "ipm/hipo/ipm/LinearSolver.h",
+  "ipm/hipo/ipm/Model.h"
+ ],
+ "ipm/hipo/ipm/PreProcess.h": [
+  "ipm/hipo/auxiliary/IntConfig.h"
+ ],
+ "ipm/hipo/ipm/KktMatrix.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/factorhighs/Symbolic.h",
+  "ipm/hipo/ipm/Info.h",
+  "ipm/hipo/ipm/Model.h"
+ ],
+ "ipm/hipo/ipm/Control.cpp": [
+  "ipm/hipo/ipm/Control.h",
+  "ipm/hipo/ipm/Status.h",
+  "parallel/HighsParallel.h"
+ ],
+ "ipm/hipo/ipm/Iterate.cpp": [
+  "ipm/IpxWrapper.h",
+  "ipm/hipo/factorhighs/FactorHighsSettings.h",
+  "ipm/hipo/ipm/Iterate.h",
+  "ipm/hipo/ipm/Parameters.h",
+  "model/HighsHessianUtils.h"
+ ],
+ "ipm/hipo/ipm/Info.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/ipm/Options.h",
+  "ipm/hipo/ipm/Status.h",
+  "ipm/ipx/info.h"
+ ],
+ "ipm/hipo/ipm/UpLookingSolver.cpp": [
+  "HighsExternalApi.h",
+  "ipm/hipo/auxiliary/Auxiliary.h",
+  "ipm/hipo/ipm/UpLookingSolver.h"
+ ],
+ "ipm/hipo/ipm/Parameters.h": [
+  "ipm/hipo/auxiliary/IntConfig.h"
+ ],
+ "ipm/hipo/ipm/IpmData.h": [
+  "ipm/hipo/auxiliary/IntConfig.h"
+ ],
+ "ipm/hipo/ipm/Control.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/ipm/Options.h",
+  "lp_data/HighsCallback.h",
+  "util/HighsTimer.h"
+ ],
+ "ipm/hipo/ipm/KktMatrix.cpp": [
+  "ipm/hipo/auxiliary/Auxiliary.h",
+  "ipm/hipo/ipm/KktMatrix.h"
+ ],
+ "ipm/hipo/ipm/Model.cpp": [
+  "ipm/IpxWrapper.h",
+  "ipm/hipo/auxiliary/Logger.h",
+  "ipm/hipo/ipm/Model.h",
+  "ipm/hipo/ipm/Parameters.h",
+  "ipm/hipo/ipm/Status.h",
+  "model/HighsHessianUtils.h"
+ ],
+ "ipm/hipo/ipm/Refine.cpp": [
+  "ipm/hipo/ipm/Solver.h"
+ ],
+ "ipm/hipo/ipm/PreProcess.cpp": [
+  "ipm/hipo/ipm/Iterate.h",
+  "ipm/hipo/ipm/Model.h",
+  "ipm/hipo/ipm/PreProcess.h",
+  "model/HighsHessianUtils.h"
+ ],
+ "ipm/hipo/ipm/FactorHighsSolver.cpp": [
+  "HighsExternalApi.h",
+  "ipm/hipo/auxiliary/Auxiliary.h",
+  "ipm/hipo/auxiliary/Logger.h",
+  "ipm/hipo/ipm/FactorHighsSolver.h",
+  "ipm/hipo/ipm/Status.h",
+  "parallel/HighsParallel.h",
+  "util/HighsAvailableMemory.h",
+  "util/stringutil.h"
+ ],
+ "ipm/hipo/ipm/LinearSolver.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/auxiliary/VectorOperations.h",
+  "ipm/hipo/ipm/Model.h",
+  "ipm/hipo/ipm/Options.h",
+  "ipm/hipo/ipm/Parameters.h",
+  "model/HighsHessian.h",
+  "util/HighsSparseMatrix.h"
+ ],
+ "ipm/hipo/ipm/Options.h": [
+  "io/HighsIO.h",
+  "ipm/hipo/ipm/Parameters.h",
+  "lp_data/HConst.h",
+  "lp_data/HighsOptions.h"
+ ],
+ "ipm/hipo/ipm/Status.h": [
+  "ipm/ipx/ipx_status.h"
+ ],
+ "ipm/hipo/ipm/Solver.h": [
+  "ipm/hipo/auxiliary/Auxiliary.h",
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/auxiliary/Logger.h",
+  "ipm/hipo/auxiliary/VectorOperations.h",
+  "ipm/hipo/factorhighs/FactorHighs.h",
+  "ipm/hipo/ipm/Control.h",
+  "ipm/hipo/ipm/FactorHighsSolver.h",
+  "ipm/hipo/ipm/Info.h",
+  "ipm/hipo/ipm/Iterate.h",
+  "ipm/hipo/ipm/LinearSolver.h",
+  "ipm/hipo/ipm/Model.h",
+  "ipm/hipo/ipm/Options.h",
+  "ipm/hipo/ipm/Parameters.h",
+  "ipm/hipo/ipm/Status.h",
+  "ipm/ipx/lp_solver.h",
+  "lp_data/HighsCallback.h",
+  "lp_data/HighsInfo.h",
+  "lp_data/HighsLp.h",
+  "util/HighsSparseMatrix.h",
+  "util/HighsTimer.h"
+ ],
+ "ipm/hipo/ipm/Model.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/auxiliary/Logger.h",
+  "ipm/hipo/ipm/PreProcess.h",
+  "ipm/ipx/lp_solver.h",
+  "lp_data/HighsLp.h",
+  "model/HighsHessian.h",
+  "util/HighsSparseMatrix.h"
+ ],
+ "ipm/hipo/ipm/UpLookingSolver.h": [
+  "ipm/hipo/ipm/Control.h",
+  "ipm/hipo/ipm/Info.h",
+  "ipm/hipo/ipm/IpmData.h",
+  "ipm/hipo/ipm/KktMatrix.h",
+  "ipm/hipo/ipm/LinearSolver.h",
+  "ipm/hipo/ipm/Model.h"
+ ],
+ "ipm/hipo/auxiliary/Auxiliary.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "parallel/HighsParallel.h"
+ ],
+ "ipm/hipo/auxiliary/Logger.cpp": [
+  "ipm/hipo/auxiliary/Logger.h"
+ ],
+ "ipm/hipo/auxiliary/IntConfig.h": [
+  "lp_data/HConst.h",
+  "util/HighsType.h"
+ ],
+ "ipm/hipo/auxiliary/KrylovMethods.h": [
+  "ipm/hipo/auxiliary/IntConfig.h"
+ ],
+ "ipm/hipo/auxiliary/Logger.h": [
+  "io/HighsIO.h",
+  "ipm/hipo/auxiliary/IntConfig.h"
+ ],
+ "ipm/hipo/auxiliary/Auxiliary.cpp": [
+  "ipm/hipo/auxiliary/Auxiliary.h"
+ ],
+ "ipm/hipo/auxiliary/VectorOperations.h": [
+  "ipm/hipo/auxiliary/IntConfig.h"
+ ],
+ "ipm/hipo/auxiliary/KrylovMethods.cpp": [
+  "ipm/hipo/auxiliary/KrylovMethods.h",
+  "ipm/hipo/auxiliary/VectorOperations.h"
+ ],
+ "ipm/hipo/auxiliary/VectorOperations.cpp": [
+  "ipm/hipo/auxiliary/VectorOperations.h"
+ ],
+ "ipm/hipo/factorhighs/FactorHighs.h": [
+  "ipm/hipo/auxiliary/Logger.h",
+  "ipm/hipo/factorhighs/CliqueStack.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/FactorHighsOptions.h",
+  "ipm/hipo/factorhighs/Numeric.h",
+  "ipm/hipo/factorhighs/Symbolic.h"
+ ],
+ "ipm/hipo/factorhighs/KrylovMethodsIpm.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/auxiliary/KrylovMethods.h",
+  "ipm/hipo/factorhighs/Numeric.h",
+  "util/HighsSparseMatrix.h"
+ ],
+ "ipm/hipo/factorhighs/FormatHandler.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/factorhighs/FactorHighsOptions.h",
+  "ipm/hipo/factorhighs/FactorHighsSettings.h",
+  "ipm/hipo/factorhighs/Symbolic.h"
+ ],
+ "ipm/hipo/factorhighs/FactorHighs.cpp": [
+  "HighsExternalApi.h",
+  "ipm/hipo/auxiliary/Auxiliary.h",
+  "ipm/hipo/auxiliary/Logger.h",
+  "ipm/hipo/factorhighs/Analyse.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/FactorHighs.h",
+  "ipm/hipo/factorhighs/Factorise.h"
+ ],
+ "ipm/hipo/factorhighs/HybridHybridFormatHandler.h": [
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/FormatHandler.h"
+ ],
+ "ipm/hipo/factorhighs/HybridSolveHandler.cpp": [
+  "ipm/hipo/auxiliary/Auxiliary.h",
+  "ipm/hipo/factorhighs/CallAndTimeBlas.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/FactorHighsSettings.h",
+  "ipm/hipo/factorhighs/FormatHandler.h",
+  "ipm/hipo/factorhighs/HybridSolveHandler.h",
+  "ipm/hipo/factorhighs/Swaps.h"
+ ],
+ "ipm/hipo/factorhighs/CallAndTimeBlas.cpp": [
+  "HighsExternalApi.h",
+  "ipm/hipo/auxiliary/Auxiliary.h",
+  "ipm/hipo/factorhighs/CallAndTimeBlas.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/DenseFact.h",
+  "ipm/hipo/factorhighs/FactorHighsSettings.h",
+  "ipm/hipo/factorhighs/Timing.h"
+ ],
+ "ipm/hipo/factorhighs/CliqueStack.h": [
+  "ipm/hipo/auxiliary/IntConfig.h"
+ ],
+ "ipm/hipo/factorhighs/DataCollector.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/auxiliary/Logger.h",
+  "ipm/hipo/factorhighs/FactorHighsSettings.h",
+  "ipm/hipo/factorhighs/Timing.h"
+ ],
+ "ipm/hipo/factorhighs/ReturnValues.h": [],
+ "ipm/hipo/factorhighs/Timing.h": [
+  "ipm/hipo/factorhighs/FactorHighsSettings.h"
+ ],
+ "ipm/hipo/factorhighs/HybridSolveHandler.h": [
+  "ipm/hipo/factorhighs/SolveHandler.h"
+ ],
+ "ipm/hipo/factorhighs/FactorHighs_c_api.h": [
+  "util/HighsType.h"
+ ],
+ "ipm/hipo/factorhighs/SolveHandler.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/FactorHighsOptions.h",
+  "ipm/hipo/factorhighs/Symbolic.h"
+ ],
+ "ipm/hipo/factorhighs/Factorise.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/auxiliary/Logger.h",
+  "ipm/hipo/factorhighs/CliqueStack.h",
+  "ipm/hipo/factorhighs/FactorHighsOptions.h",
+  "ipm/hipo/factorhighs/Numeric.h",
+  "ipm/hipo/factorhighs/Symbolic.h"
+ ],
+ "ipm/hipo/factorhighs/KrylovMethodsIpm.cpp": [
+  "ipm/hipo/factorhighs/KrylovMethodsIpm.h"
+ ],
+ "ipm/hipo/factorhighs/Symbolic.cpp": [
+  "ipm/hipo/factorhighs/FactorHighsSettings.h",
+  "ipm/hipo/factorhighs/Symbolic.h"
+ ],
+ "ipm/hipo/factorhighs/Analyse.cpp": [
+  "ipm/hipo/auxiliary/Auxiliary.h",
+  "ipm/hipo/auxiliary/Logger.h",
+  "ipm/hipo/factorhighs/Analyse.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/FactorHighsSettings.h",
+  "ipm/hipo/factorhighs/ReturnValues.h",
+  "util/HighsDisjointSets.h"
+ ],
+ "ipm/hipo/factorhighs/FactorHighsOptions.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/factorhighs/FactorHighsSettings.h"
+ ],
+ "ipm/hipo/factorhighs/DenseFactKernel.cpp": [
+  "ipm/hipo/auxiliary/Auxiliary.h",
+  "ipm/hipo/factorhighs/CallAndTimeBlas.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/DenseFact.h",
+  "ipm/hipo/factorhighs/FactorHighsOptions.h",
+  "ipm/hipo/factorhighs/FactorHighsSettings.h",
+  "ipm/hipo/factorhighs/ReturnValues.h",
+  "ipm/hipo/factorhighs/Swaps.h",
+  "util/HighsRandom.h"
+ ],
+ "ipm/hipo/factorhighs/Numeric.cpp": [
+  "ipm/hipo/auxiliary/Auxiliary.h",
+  "ipm/hipo/auxiliary/VectorOperations.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/FactorHighsSettings.h",
+  "ipm/hipo/factorhighs/HybridSolveHandler.h",
+  "ipm/hipo/factorhighs/Numeric.h",
+  "ipm/hipo/factorhighs/ReturnValues.h",
+  "ipm/hipo/factorhighs/Timing.h",
+  "util/HighsCDouble.h",
+  "util/HighsRandom.h"
+ ],
+ "ipm/hipo/factorhighs/Factorise.cpp": [
+  "ipm/hipo/auxiliary/Auxiliary.h",
+  "ipm/hipo/auxiliary/Logger.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/FactorHighsSettings.h",
+  "ipm/hipo/factorhighs/Factorise.h",
+  "ipm/hipo/factorhighs/FormatHandler.h",
+  "ipm/hipo/factorhighs/HybridHybridFormatHandler.h",
+  "ipm/hipo/factorhighs/ReturnValues.h",
+  "parallel/HighsParallel.h"
+ ],
+ "ipm/hipo/factorhighs/HybridHybridFormatHandler.cpp": [
+  "ipm/hipo/auxiliary/Auxiliary.h",
+  "ipm/hipo/factorhighs/CallAndTimeBlas.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/DenseFact.h",
+  "ipm/hipo/factorhighs/HybridHybridFormatHandler.h"
+ ],
+ "ipm/hipo/factorhighs/DenseFact.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/FactorHighsOptions.h",
+  "ipm/hipo/factorhighs/FactorHighsSettings.h"
+ ],
+ "ipm/hipo/factorhighs/CliqueStack.cpp": [
+  "ipm/hipo/factorhighs/CliqueStack.h"
+ ],
+ "ipm/hipo/factorhighs/Swaps.cpp": [
+  "ipm/hipo/factorhighs/CallAndTimeBlas.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/Swaps.h"
+ ],
+ "ipm/hipo/factorhighs/DenseFactHybrid.cpp": [
+  "ipm/hipo/auxiliary/Auxiliary.h",
+  "ipm/hipo/factorhighs/CallAndTimeBlas.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/DenseFact.h",
+  "ipm/hipo/factorhighs/DgemmParallel.h",
+  "ipm/hipo/factorhighs/ReturnValues.h",
+  "ipm/hipo/factorhighs/Swaps.h"
+ ],
+ "ipm/hipo/factorhighs/FactorHighsSettings.h": [
+  "ipm/hipo/auxiliary/IntConfig.h"
+ ],
+ "ipm/hipo/factorhighs/DataCollector.cpp": [
+  "ipm/hipo/auxiliary/Logger.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/FactorHighsSettings.h"
+ ],
+ "ipm/hipo/factorhighs/CallAndTimeBlas.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/factorhighs/DataCollector.h"
+ ],
+ "ipm/hipo/factorhighs/FactorHighs_c_api_example.c": [
+  "ipm/hipo/factorhighs/FactorHighs_c_api.h"
+ ],
+ "ipm/hipo/factorhighs/SolveHandler.cpp": [
+  "ipm/hipo/factorhighs/SolveHandler.h"
+ ],
+ "ipm/hipo/factorhighs/DgemmParallel.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/factorhighs/DataCollector.h"
+ ],
+ "ipm/hipo/factorhighs/Symbolic.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/auxiliary/Logger.h"
+ ],
+ "ipm/hipo/factorhighs/DgemmParallel.cpp": [
+  "ipm/hipo/factorhighs/CallAndTimeBlas.h",
+  "ipm/hipo/factorhighs/DgemmParallel.h",
+  "ipm/hipo/factorhighs/FactorHighsSettings.h",
+  "parallel/HighsParallel.h"
+ ],
+ "ipm/hipo/factorhighs/FactorHighs_c_api.cpp": [
+  "HighsExternalApi.h",
+  "ipm/hipo/factorhighs/FactorHighs.h",
+  "ipm/hipo/factorhighs/FactorHighs_c_api.h",
+  "parallel/HighsParallel.h"
+ ],
+ "ipm/hipo/factorhighs/Analyse.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/auxiliary/Logger.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/FactorHighsOptions.h",
+  "ipm/hipo/factorhighs/Symbolic.h"
+ ],
+ "ipm/hipo/factorhighs/Numeric.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/factorhighs/DataCollector.h",
+  "ipm/hipo/factorhighs/FactorHighsOptions.h",
+  "ipm/hipo/factorhighs/SolveHandler.h",
+  "ipm/hipo/factorhighs/Symbolic.h"
+ ],
+ "ipm/hipo/factorhighs/Swaps.h": [
+  "ipm/hipo/auxiliary/IntConfig.h",
+  "ipm/hipo/factorhighs/DataCollector.h"
+ ],
+ "ipm/hipo/factorhighs/FormatHandler.cpp": [
+  "ipm/hipo/auxiliary/Auxiliary.h",
+  "ipm/hipo/factorhighs/CallAndTimeBlas.h",
+  "ipm/hipo/factorhighs/DenseFact.h",
+  "ipm/hipo/factorhighs/FormatHandler.h"
+ ],
+ "ipm/basiclu/basiclu_obj_update.h": [],
+ "ipm/basiclu/lu_residual_test.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/lu_solve_symbolic.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/basiclu_update.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/basiclu_factorize.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/basiclu_get_factors.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/lu_build_factors.c": [
+  "ipm/basiclu/lu_file.h",
+  "ipm/basiclu/lu_internal.h",
+  "ipm/basiclu/lu_list.h"
+ ],
+ "ipm/basiclu/lu_list.h": [],
+ "ipm/basiclu/basiclu_update.h": [],
+ "ipm/basiclu/basiclu_obj_free.h": [],
+ "ipm/basiclu/basiclu.h": [
+  "ipm/basiclu/basiclu_factorize.h",
+  "ipm/basiclu/basiclu_get_factors.h",
+  "ipm/basiclu/basiclu_initialize.h",
+  "ipm/basiclu/basiclu_obj_factorize.h",
+  "ipm/basiclu/basiclu_obj_free.h",
+  "ipm/basiclu/basiclu_obj_get_factors.h",
+  "ipm/basiclu/basiclu_obj_initialize.h",
+  "ipm/basiclu/basiclu_obj_solve_dense.h",
+  "ipm/basiclu/basiclu_obj_solve_for_update.h",
+  "ipm/basiclu/basiclu_obj_solve_sparse.h",
+  "ipm/basiclu/basiclu_obj_update.h",
+  "ipm/basiclu/basiclu_object.h",
+  "ipm/basiclu/basiclu_solve_dense.h",
+  "ipm/basiclu/basiclu_solve_for_update.h",
+  "ipm/basiclu/basiclu_solve_sparse.h",
+  "ipm/basiclu/basiclu_update.h"
+ ],
+ "ipm/basiclu/lu_solve_sparse.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/lu_internal.h": [
+  "ipm/basiclu/lu_def.h"
+ ],
+ "ipm/basiclu/basiclu_solve_dense.h": [],
+ "ipm/basiclu/lu_file.h": [],
+ "ipm/basiclu/basiclu_obj_factorize.h": [],
+ "ipm/basiclu/lu_markowitz.c": [
+  "ipm/basiclu/lu_internal.h",
+  "ipm/basiclu/lu_list.h"
+ ],
+ "ipm/basiclu/lu_setup_bump.c": [
+  "ipm/basiclu/lu_file.h",
+  "ipm/basiclu/lu_internal.h",
+  "ipm/basiclu/lu_list.h"
+ ],
+ "ipm/basiclu/basiclu_obj_solve_dense.h": [],
+ "ipm/basiclu/basiclu_obj_solve_sparse.h": [],
+ "ipm/basiclu/basiclu_solve_sparse.h": [],
+ "ipm/basiclu/basiclu_solve_for_update.h": [],
+ "ipm/basiclu/lu_solve_for_update.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/lu_matrix_norm.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/lu_dfs.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/lu_garbage_perm.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/basiclu_solve_for_update.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/lu_def.h": [
+  "ipm/basiclu/basiclu.h"
+ ],
+ "ipm/basiclu/basiclu_obj_initialize.h": [],
+ "ipm/basiclu/lu_factorize_bump.c": [
+  "ipm/basiclu/lu_internal.h",
+  "ipm/basiclu/lu_list.h"
+ ],
+ "ipm/basiclu/lu_internal.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/lu_singletons.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/basiclu_factorize.h": [],
+ "ipm/basiclu/lu_pivot.c": [
+  "ipm/basiclu/lu_file.h",
+  "ipm/basiclu/lu_internal.h",
+  "ipm/basiclu/lu_list.h"
+ ],
+ "ipm/basiclu/basiclu_solve_dense.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/basiclu_initialize.h": [],
+ "ipm/basiclu/basiclu_obj_solve_for_update.h": [],
+ "ipm/basiclu/basiclu_solve_sparse.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/lu_file.c": [
+  "ipm/basiclu/lu_def.h",
+  "ipm/basiclu/lu_file.h",
+  "ipm/basiclu/lu_list.h"
+ ],
+ "ipm/basiclu/basiclu_object.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/lu_update.c": [
+  "ipm/basiclu/lu_file.h",
+  "ipm/basiclu/lu_internal.h",
+  "ipm/basiclu/lu_list.h"
+ ],
+ "ipm/basiclu/lu_condest.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/lu_initialize.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/basiclu_object.h": [],
+ "ipm/basiclu/basiclu_get_factors.h": [],
+ "ipm/basiclu/basiclu_obj_get_factors.h": [],
+ "ipm/basiclu/lu_solve_triangular.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/basiclu_initialize.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/basiclu/lu_solve_dense.c": [
+  "ipm/basiclu/lu_internal.h"
+ ],
+ "ipm/ipx/lp_solver.h": [
+  "ipm/ipx/basis.h",
+  "ipm/ipx/control.h",
+  "ipm/ipx/ipm.h",
+  "ipm/ipx/iterate.h",
+  "ipm/ipx/model.h",
+  "lp_data/HighsCallback.h"
+ ],
+ "ipm/ipx/info.h": [
+  "ipm/ipx/ipx_internal.h"
+ ],
+ "ipm/ipx/ipm.h": [
+  "ipm/ipx/control.h",
+  "ipm/ipx/iterate.h",
+  "ipm/ipx/kkt_solver.h"
+ ],
+ "ipm/ipx/kkt_solver_basis.h": [
+  "ipm/ipx/basis.h",
+  "ipm/ipx/control.h",
+  "ipm/ipx/kkt_solver.h",
+  "ipm/ipx/model.h",
+  "ipm/ipx/splitted_normal_matrix.h"
+ ],
+ "ipm/ipx/guess_basis.h": [
+  "ipm/ipx/control.h",
+  "ipm/ipx/model.h"
+ ],
+ "ipm/ipx/forrest_tomlin.h": [
+  "ipm/ipx/control.h",
+  "ipm/ipx/lu_factorization.h",
+  "ipm/ipx/lu_update.h"
+ ],
+ "ipm/ipx/control.h": [
+  "io/HighsIO.h",
+  "ipm/ipx/ipx_internal.h",
+  "ipm/ipx/multistream.h",
+  "ipm/ipx/timer.h"
+ ],
+ "ipm/ipx/diagonal_precond.h": [
+  "ipm/ipx/linear_operator.h",
+  "ipm/ipx/model.h",
+  "ipm/ipx/sparse_matrix.h"
+ ],
+ "ipm/ipx/splitted_normal_matrix.h": [
+  "ipm/ipx/basis.h",
+  "ipm/ipx/linear_operator.h",
+  "ipm/ipx/model.h",
+  "ipm/ipx/sparse_matrix.h"
+ ],
+ "ipm/ipx/sparse_utils.h": [
+  "ipm/ipx/ipx_internal.h"
+ ],
+ "ipm/ipx/indexed_vector.h": [
+  "ipm/ipx/ipx_internal.h"
+ ],
+ "ipm/ipx/starting_basis.h": [
+  "ipm/ipx/basis.h",
+  "ipm/ipx/iterate.h"
+ ],
+ "ipm/ipx/basiclu_kernel.h": [
+  "ipm/ipx/lu_factorization.h"
+ ],
+ "ipm/ipx/linear_operator.h": [
+  "ipm/ipx/ipx_internal.h"
+ ],
+ "ipm/ipx/kkt_solver.h": [
+  "ipm/ipx/basis.h",
+  "ipm/ipx/iterate.h"
+ ],
+ "ipm/ipx/iterate.h": [
+  "ipm/ipx/model.h"
+ ],
+ "ipm/ipx/ipx_c.h": [
+  "ipm/ipx/ipx_config.h",
+  "ipm/ipx/ipx_info.h",
+  "ipm/ipx/ipx_parameters.h",
+  "ipm/ipx/ipx_status.h"
+ ],
+ "ipm/ipx/timer.h": [],
+ "ipm/ipx/ipx_internal.h": [
+  "ipm/ipx/ipx_config.h",
+  "ipm/ipx/ipx_info.h",
+  "ipm/ipx/ipx_parameters.h",
+  "ipm/ipx/ipx_status.h"
+ ],
+ "ipm/ipx/lu_factorization.h": [
+  "ipm/ipx/ipx_internal.h",
+  "ipm/ipx/sparse_matrix.h"
+ ],
+ "ipm/ipx/utils.h": [
+  "ipm/ipx/ipx_internal.h"
+ ],
+ "ipm/ipx/power_method.h": [
+  "ipm/ipx/ipx_internal.h",
+  "ipm/ipx/utils.h"
+ ],
+ "ipm/ipx/basiclu_wrapper.h": [
+  "ipm/ipx/control.h",
+  "ipm/ipx/lu_update.h"
+ ],
+ "ipm/ipx/maxvolume.h": [
+  "ipm/ipx/basis.h",
+  "ipm/ipx/control.h"
+ ],
+ "ipm/ipx/multistream.h": [],
+ "ipm/ipx/basis.h": [
+  "ipm/ipx/control.h",
+  "ipm/ipx/indexed_vector.h",
+  "ipm/ipx/lu_update.h",
+  "ipm/ipx/model.h",
+  "ipm/ipx/sparse_matrix.h"
+ ],
+ "ipm/ipx/model.h": [
+  "ipm/ipx/control.h",
+  "ipm/ipx/sparse_matrix.h"
+ ],
+ "ipm/ipx/sparse_matrix.h": [
+  "ipm/ipx/ipx_internal.h"
+ ],
+ "ipm/ipx/lu_update.h": [
+  "ipm/ipx/indexed_vector.h",
+  "ipm/ipx/sparse_matrix.h"
+ ],
+ "ipm/ipx/conjugate_residuals.h": [
+  "ipm/ipx/control.h",
+  "ipm/ipx/linear_operator.h"
+ ],
+ "ipm/ipx/kkt_solver_diag.h": [
+  "ipm/ipx/control.h",
+  "ipm/ipx/diagonal_precond.h",
+  "ipm/ipx/kkt_solver.h",
+  "ipm/ipx/model.h",
+  "ipm/ipx/normal_matrix.h"
+ ],
+ "ipm/ipx/symbolic_invert.h": [
+  "ipm/ipx/ipx_internal.h",
+  "ipm/ipx/model.h"
+ ],
+ "ipm/ipx/crossover.h": [
+  "ipm/ipx/basis.h",
+  "ipm/ipx/control.h",
+  "ipm/ipx/indexed_vector.h"
+ ],
+ "ipm/ipx/ipx_info.h": [
+  "ipm/ipx/ipx_config.h"
+ ],
+ "ipm/ipx/ipx_parameters.h": [
+  "io/HighsIO.h",
+  "ipm/ipx/ipx_config.h"
+ ],
+ "ipm/ipx/ipx_config.h": [
+  "util/HighsType.h"
+ ],
+ "ipm/ipx/ipx_status.h": [],
+ "ipm/ipx/normal_matrix.h": [
+  "ipm/ipx/linear_operator.h",
+  "ipm/ipx/model.h"
+ ],
+ "util/FactorTimer.h": [
+  "lp_data/HighsAnalysis.h",
+  "util/HighsTimer.h"
+ ],
+ "util/HighsComponent.h": [
+  "lp_data/HighsOptions.h"
+ ],
+ "util/HighsHash.h": [
+  "util/HighsType.h"
+ ],
+ "util/HVectorBase.h": [
+  "util/HighsType.h"
+ ],
+ "util/HighsSolverSelectModels.h": [
+  "util/HighsSolverSelect.h"
+ ],
+ "util/HighsHash.cpp": [
+  "util/HighsHash.h"
+ ],
+ "util/HighsMatrixPic.cpp": [
+  "util/HighsMatrixPic.h"
+ ],
+ "util/HighsMatrixUtils.cpp": [
+  "util/HighsHash.h",
+  "util/HighsMatrixUtils.h"
+ ],
+ "util/HFactor.cpp": [
+  "lp_data/HConst.h",
+  "util/FactorTimer.h",
+  "util/HFactor.h",
+  "util/HFactorDebug.h",
+  "util/HVector.h",
+  "util/HVectorBase.h",
+  "util/HighsTimer.h"
+ ],
+ "util/HFactorRefactor.cpp": [
+  "util/HFactor.h",
+  "util/HVectorBase.h"
+ ],
+ "util/HighsAvailableMemory.cpp": [
+  "util/HighsAvailableMemory.h"
+ ],
+ "util/HighsUndoStack.h": [],
+ "util/HighsRandom.h": [
+  "util/HighsHash.h"
+ ],
+ "util/HFactorUtils.cpp": [
+  "util/HFactor.h"
+ ],
+ "util/HighsSplay.h": [
+  "util/HighsType.h"
+ ],
+ "util/HighsHashTree.h": [
+  "util/HighsHash.h"
+ ],
+ "util/HFactor.h": [
+  "io/HighsIO.h",
+  "lp_data/HConst.h",
+  "lp_data/HighsAnalysis.h",
+  "util/HVector.h",
+  "util/HighsSparseMatrix.h"
+ ],
+ "util/HighsSparseMatrix.cpp": [
+  "util/HighsCDouble.h",
+  "util/HighsMatrixUtils.h",
+  "util/HighsSort.h",
+  "util/HighsSparseMatrix.h",
+  "util/HighsSparseVectorSum.h"
+ ],
+ "util/HighsDisjointSets.h": [
+  "util/HighsType.h"
+ ],
+ "util/HighsMatrixUtils.h": [
+  "lp_data/HighsOptions.h"
+ ],
+ "util/HighsLinearSumBounds.h": [
+  "lp_data/HConst.h",
+  "util/HighsCDouble.h"
+ ],
+ "util/HighsMemoryAllocation.h": [
+  "util/HighsType.h"
+ ],
+ "util/HighsTimer.h": [
+  "util/HighsType.h"
+ ],
+ "util/HighsSparseVectorSum.h": [
+  "util/HighsCDouble.h",
+  "util/HighsType.h"
+ ],
+ "util/HFactorExtend.cpp": [
+  "util/HFactor.h",
+  "util/HVectorBase.h"
+ ],
+ "util/HighsCDouble.h": [],
+ "util/HighsSparseMatrix.h": [
+  "lp_data/HConst.h",
+  "lp_data/HStruct.h",
+  "lp_data/HighsStatus.h",
+  "simplex/SimplexStruct.h",
+  "util/HVector.h",
+  "util/HVectorBase.h",
+  "util/HighsSparseVectorSum.h",
+  "util/HighsUtils.h"
+ ],
+ "util/HFactorDebug.h": [
+  "lp_data/HighsOptions.h"
+ ],
+ "util/HighsDynamicLibrary.h": [],
+ "util/HFactorConst.h": [
+  "util/HighsType.h"
+ ],
+ "util/stringutil.h": [],
+ "util/HighsMatrixSlice.h": [
+  "util/HighsType.h"
+ ],
+ "util/HighsInt.h": [],
+ "util/HSet.h": [
+  "util/HighsType.h"
+ ],
+ "util/stringutil.cpp": [
+  "util/stringutil.h"
+ ],
+ "util/HighsAvailableMemory.h": [],
+ "util/HighsUtils.h": [
+  "lp_data/HighsOptions.h"
+ ],
+ "util/HighsMatrixPic.h": [
+  "lp_data/HighsLp.h",
+  "lp_data/HighsOptions.h",
+  "model/HighsHessian.h"
+ ],
+ "util/HighsSort.cpp": [
+  "util/HighsSort.h"
+ ],
+ "util/HighsType.h": [
+  "util/HighsInt.h"
+ ],
+ "util/HighsRbTree.h": [
+  "util/HighsType.h"
+ ],
+ "util/HighsLinearSumBounds.cpp": [
+  "util/HighsLinearSumBounds.h"
+ ],
+ "util/HighsDataStack.h": [
+  "util/HighsType.h"
+ ],
+ "util/HVectorBase.cpp": [
+  "lp_data/HConst.h",
+  "util/HVectorBase.h",
+  "util/HighsCDouble.h"
+ ],
+ "util/HighsUtils.cpp": [
+  "util/HighsAvailableMemory.h",
+  "util/HighsSort.h",
+  "util/HighsUtils.h"
+ ],
+ "util/HighsSort.h": [
+  "lp_data/HConst.h"
+ ],
+ "util/HighsDynamicLibrary.cpp": [
+  "util/HighsDynamicLibrary.h",
+  "util/stringutil.h"
+ ],
+ "util/HSet.cpp": [
+  "util/HSet.h"
+ ],
+ "util/HighsSolverSelect.h": [
+  "util/HighsInt.h"
+ ],
+ "util/HVector.h": [
+  "util/HVectorBase.h",
+  "util/HighsCDouble.h"
+ ],
+ "util/HFactorDebug.cpp": [
+  "util/HFactorDebug.h",
+  "util/HVector.h",
+  "util/HVectorBase.h",
+  "util/HighsRandom.h"
+ ],
+ "util/HighsSolverSelect.cpp": [
+  "lp_data/HConst.h",
+  "lp_data/HighsLp.h",
+  "util/HighsSolverSelect.h",
+  "util/HighsSolverSelectModels.h"
+ ],
+ "util/HighsIntegers.h": [
+  "util/HighsCDouble.h",
+  "util/HighsType.h"
+ ],
+ "lp_data/HighsRanging.h": [
+  "lp_data/HighsLpSolverObject.h"
+ ],
+ "lp_data/HighsStatus.cpp": [
+  "lp_data/HighsStatus.h"
+ ],
+ "lp_data/HighsSolve.cpp": [
+  "HighsExternalApi.h",
+  "ipm/IpxWrapper.h",
+  "lp_data/HighsSolutionDebug.h",
+  "mip/HighsMipSolver.h",
+  "model/HighsHessianUtils.h",
+  "pdlp/CupdlpWrapper.h",
+  "pdlp/HiPdlpWrapper.h",
+  "qpsolver/QpAsmWrapper.h",
+  "simplex/HApp.h",
+  "util/HighsSolverSelect.h",
+  "util/HighsUndoStack.h"
+ ],
+ "lp_data/HStruct.h": [
+  "lp_data/HConst.h",
+  "util/HighsTimer.h"
+ ],
+ "lp_data/HighsIis.h": [
+  "model/HighsModel.h"
+ ],
+ "lp_data/HighsSolutionDebug.cpp": [
+  "lp_data/HighsDebug.h",
+  "lp_data/HighsModelUtils.h",
+  "lp_data/HighsSolutionDebug.h",
+  "util/HighsUtils.h"
+ ],
+ "lp_data/Highs.cpp": [
+  "Highs.h",
+  "HighsExternalApi.h",
+  "io/Filereader.h",
+  "io/LoadOptions.h",
+  "ipm/IpxWrapper.h",
+  "lp_data/HighsCallbackStruct.h",
+  "lp_data/HighsInfoDebug.h",
+  "lp_data/HighsLpSolverObject.h",
+  "lp_data/HighsSolve.h",
+  "mip/HighsMipSolver.h",
+  "model/HighsHessianUtils.h",
+  "parallel/HighsParallel.h",
+  "presolve/ICrashX.h",
+  "simplex/HSimplex.h",
+  "simplex/HSimplexDebug.h",
+  "util/HighsMatrixPic.h",
+  "util/HighsSort.h",
+  "util/HighsUndoStack.h"
+ ],
+ "lp_data/HighsLpUtils.cpp": [
+  "io/Filereader.h",
+  "io/HMPSIO.h",
+  "io/HighsIO.h",
+  "lp_data/HighsLpUtils.h",
+  "lp_data/HighsModelUtils.h",
+  "lp_data/HighsSolution.h",
+  "lp_data/HighsStatus.h",
+  "util/HighsCDouble.h",
+  "util/HighsMatrixUtils.h",
+  "util/HighsSort.h",
+  "util/stringutil.h"
+ ],
+ "lp_data/HighsModelUtils.h": [
+  "lp_data/HighsInfo.h",
+  "model/HighsModel.h"
+ ],
+ "lp_data/HighsCallbackStruct.h": [
+  "util/HighsType.h"
+ ],
+ "lp_data/HighsInfo.h": [
+  "lp_data/HConst.h",
+  "lp_data/HighsStatus.h"
+ ],
+ "lp_data/HighsSolve.h": [
+  "lp_data/HighsMipSolverObject.h",
+  "lp_data/HighsModelUtils.h",
+  "lp_data/HighsQpSolverObject.h"
+ ],
+ "lp_data/HighsSolution.cpp": [
+  "io/HighsIO.h",
+  "ipm/IpxSolution.h",
+  "ipm/ipx/ipx_status.h",
+  "ipm/ipx/lp_solver.h",
+  "lp_data/HighsLpUtils.h",
+  "lp_data/HighsModelUtils.h",
+  "lp_data/HighsSolution.h",
+  "lp_data/HighsSolutionDebug.h"
+ ],
+ "lp_data/HighsIis.cpp": [
+  "Highs.h"
+ ],
+ "lp_data/HighsMipSolverObject.h": [
+  "lp_data/HighsInfo.h",
+  "lp_data/HighsOptions.h"
+ ],
+ "lp_data/HighsStatus.h": [
+  "io/HighsIO.h"
+ ],
+ "lp_data/HighsLp.h": [
+  "lp_data/HStruct.h",
+  "util/HighsSparseMatrix.h"
+ ],
+ "lp_data/HighsRunData.cpp": [
+  "lp_data/HighsOptions.h",
+  "lp_data/HighsRunData.h"
+ ],
+ "lp_data/HighsDeprecated.cpp": [
+  "Highs.h"
+ ],
+ "lp_data/HighsCallback.h": [
+  "lp_data/HStruct.h",
+  "lp_data/HighsCallbackStruct.h"
+ ],
+ "lp_data/HighsCallback.cpp": [
+  "Highs.h",
+  "lp_data/HighsCallback.h",
+  "lp_data/HighsStatus.h",
+  "util/HighsIntegers.h"
+ ],
+ "lp_data/HConst.h": [
+  "util/HighsType.h"
+ ],
+ "lp_data/HighsLpSolverObject.h": [
+  "lp_data/HighsInfo.h",
+  "lp_data/HighsOptions.h",
+  "simplex/HEkk.h"
+ ],
+ "lp_data/HighsSolution.h": [
+  "io/HighsIO.h",
+  "lp_data/HStruct.h",
+  "lp_data/HighsInfo.h",
+  "lp_data/HighsLpSolverObject.h",
+  "lp_data/HighsStatus.h",
+  "model/HighsModel.h"
+ ],
+ "lp_data/HighsOptions.cpp": [
+  "HighsExternalApi.h",
+  "lp_data/HighsOptions.h",
+  "util/HighsSolverSelect.h",
+  "util/stringutil.h"
+ ],
+ "lp_data/HighsRunData.h": [
+  "lp_data/HConst.h",
+  "lp_data/HighsStatus.h"
+ ],
+ "lp_data/HighsSolutionDebug.h": [
+  "lp_data/HighsInfo.h",
+  "lp_data/HighsLp.h",
+  "lp_data/HighsOptions.h",
+  "lp_data/HighsSolution.h"
+ ],
+ "lp_data/HighsRanging.cpp": [
+  "lp_data/HighsModelUtils.h",
+  "lp_data/HighsRanging.h"
+ ],
+ "lp_data/HighsInfoDebug.cpp": [
+  "lp_data/HighsInfoDebug.h"
+ ],
+ "lp_data/HighsOptions.h": [
+  "io/HighsIO.h",
+  "lp_data/HConst.h",
+  "lp_data/HighsStatus.h",
+  "simplex/SimplexConst.h",
+  "util/HFactorConst.h"
+ ],
+ "lp_data/HighsInfoDebug.h": [
+  "lp_data/HStruct.h",
+  "lp_data/HighsInfo.h",
+  "lp_data/HighsLp.h",
+  "lp_data/HighsOptions.h"
+ ],
+ "lp_data/HighsLp.cpp": [
+  "lp_data/HighsLp.h",
+  "lp_data/HighsLpUtils.h",
+  "util/HighsMatrixUtils.h"
+ ],
+ "lp_data/HighsInterface.cpp": [
+  "Highs.h",
+  "lp_data/HighsLpUtils.h",
+  "lp_data/HighsModelUtils.h",
+  "mip/MipTimer.h",
+  "model/HighsHessianUtils.h",
+  "parallel/HighsParallel.h",
+  "simplex/HSimplex.h",
+  "util/HighsMatrixUtils.h",
+  "util/HighsSort.h",
+  "util/HighsUndoStack.h"
+ ],
+ "lp_data/HighsAnalysis.h": [
+  "util/HighsTimer.h"
+ ],
+ "lp_data/HighsLpUtils.h": [
+  "lp_data/HConst.h",
+  "lp_data/HighsInfo.h",
+  "lp_data/HighsLp.h",
+  "lp_data/HighsStatus.h",
+  "util/HighsUtils.h"
+ ],
+ "lp_data/HighsQpSolverObject.h": [
+  "lp_data/HighsInfo.h",
+  "lp_data/HighsOptions.h",
+  "model/HighsModel.h"
+ ],
+ "lp_data/HighsInfo.cpp": [
+  "lp_data/HighsInfo.h",
+  "lp_data/HighsOptions.h"
+ ],
+ "lp_data/HighsModelUtils.cpp": [
+  "lp_data/HighsModelUtils.h",
+  "lp_data/HighsSolution.h",
+  "util/stringutil.h"
+ ],
+ "lp_data/HighsDebug.h": [
+  "io/HighsIO.h",
+  "lp_data/HConst.h",
+  "lp_data/HighsStatus.h"
+ ],
+ "lp_data/HighsDebug.cpp": [
+  "lp_data/HighsDebug.h"
+ ],
+ "presolve/ICrashX.cpp": [
+  "io/HighsIO.h",
+  "ipm/IpxWrapper.h",
+  "presolve/ICrashX.h"
+ ],
+ "presolve/PresolveTimer.h": [],
+ "presolve/HighsSymmetry.cpp": [
+  "mip/HighsCliqueTable.h",
+  "mip/HighsDomain.h",
+  "parallel/HighsParallel.h",
+  "presolve/HighsSymmetry.h",
+  "util/HighsDisjointSets.h",
+  "util/HighsTimer.h"
+ ],
+ "presolve/HPresolveDependent.cpp": [
+  "presolve/HPresolve.h"
+ ],
+ "presolve/HPresolve.h": [
+  "lp_data/HConst.h",
+  "lp_data/HStruct.h",
+  "lp_data/HighsLp.h",
+  "lp_data/HighsOptions.h",
+  "mip/HighsMipSolver.h",
+  "presolve/HPresolveAnalysis.h",
+  "presolve/HPresolveCliqueTable.h",
+  "util/HighsCDouble.h",
+  "util/HighsHash.h",
+  "util/HighsHashTree.h",
+  "util/HighsLinearSumBounds.h",
+  "util/HighsMatrixSlice.h"
+ ],
+ "presolve/HPresolveAnalysis.h": [
+  "util/HighsTimer.h"
+ ],
+ "presolve/PresolveComponent.h": [
+  "lp_data/HighsLp.h",
+  "presolve/HighsPostsolveStack.h",
+  "util/HighsComponent.h",
+  "util/HighsTimer.h"
+ ],
+ "presolve/ICrashUtil.h": [
+  "io/HighsIO.h"
+ ],
+ "presolve/PresolveComponent.cpp": [
+  "presolve/HPresolve.h",
+  "presolve/PresolveComponent.h"
+ ],
+ "presolve/HPresolveFourierMotzkin.cpp": [
+  "presolve/HPresolve.h",
+  "presolve/HPresolveUtils.h"
+ ],
+ "presolve/ICrash.h": [
+  "io/HighsIO.h",
+  "lp_data/HStruct.h",
+  "lp_data/HighsLp.h",
+  "lp_data/HighsOptions.h",
+  "lp_data/HighsStatus.h"
+ ],
+ "presolve/HighsSymmetry.h": [
+  "lp_data/HighsLp.h",
+  "util/HighsDisjointSets.h",
+  "util/HighsHash.h",
+  "util/HighsType.h"
+ ],
+ "presolve/HPresolveVarBndAggregation.cpp": [
+  "mip/HighsMipSolverData.h",
+  "presolve/HPresolve.h"
+ ],
+ "presolve/HPresolveDominatedCols.cpp": [
+  "mip/HighsMipSolverData.h",
+  "presolve/HPresolve.h",
+  "presolve/HPresolveUtils.h"
+ ],
+ "presolve/HPresolveCliqueTable.h": [
+  "mip/HighsCliqueTable.h"
+ ],
+ "presolve/HPresolveSparsify.cpp": [
+  "presolve/HPresolve.h",
+  "presolve/HPresolveUtils.h"
+ ],
+ "presolve/HPresolveDualFixing.cpp": [
+  "presolve/HPresolve.h",
+  "presolve/HPresolveUtils.h"
+ ],
+ "presolve/HPresolveProbing.cpp": [
+  "mip/HighsMipSolverData.h",
+  "mip/MipTimer.h",
+  "presolve/HPresolve.h",
+  "presolve/HPresolveUtils.h"
+ ],
+ "presolve/ICrashUtil.cpp": [
+  "io/HighsIO.h",
+  "lp_data/HighsLp.h",
+  "lp_data/HighsLpUtils.h",
+  "lp_data/HighsSolution.h",
+  "presolve/ICrashUtil.h",
+  "util/HighsUtils.h"
+ ],
+ "presolve/HPresolveUtils.cpp": [
+  "mip/HighsCliqueTable.h",
+  "presolve/HPresolveUtils.h"
+ ],
+ "presolve/HighsPostsolveStack.h": [
+  "lp_data/HConst.h",
+  "lp_data/HStruct.h",
+  "lp_data/HighsModelUtils.h",
+  "lp_data/HighsOptions.h",
+  "util/HighsCDouble.h",
+  "util/HighsDataStack.h",
+  "util/HighsMatrixSlice.h"
+ ],
+ "presolve/ICrash.cpp": [
+  "io/HighsIO.h",
+  "lp_data/HighsLpUtils.h",
+  "lp_data/HighsStatus.h",
+  "presolve/ICrash.h",
+  "presolve/ICrashUtil.h",
+  "util/HighsUtils.h",
+  "util/stringutil.h"
+ ],
+ "presolve/HPresolveUtils.h": [
+  "lp_data/HConst.h"
+ ],
+ "presolve/HPresolveTest.cpp": [
+  "presolve/HPresolve.h"
+ ],
+ "presolve/HPresolveInitialSweep.cpp": [
+  "presolve/HPresolveInitialSweep.h",
+  "presolve/HPresolveUtils.h",
+  "presolve/HighsPostsolveStack.h",
+  "util/HighsCDouble.h"
+ ],
+ "presolve/HPresolveCliqueTable.cpp": [
+  "presolve/HPresolveCliqueTable.h"
+ ],
+ "presolve/ICrashX.h": [
+  "lp_data/HighsLp.h",
+  "lp_data/HighsSolution.h"
+ ],
+ "presolve/HPresolve.cpp": [
+  "Highs.h",
+  "io/HighsIO.h",
+  "lp_data/HConst.h",
+  "lp_data/HStruct.h",
+  "lp_data/HighsLpUtils.h",
+  "lp_data/HighsModelUtils.h",
+  "lp_data/HighsSolution.h",
+  "mip/HighsCliqueTable.h",
+  "mip/HighsImplications.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsObjectiveFunction.h",
+  "mip/MipTimer.h",
+  "presolve/HPresolve.h",
+  "presolve/HPresolveInitialSweep.h",
+  "presolve/HPresolveUtils.h",
+  "presolve/HighsPostsolveStack.h",
+  "presolve/PresolveTimer.h",
+  "util/HFactor.h",
+  "util/HighsCDouble.h",
+  "util/HighsIntegers.h",
+  "util/HighsLinearSumBounds.h",
+  "util/HighsMemoryAllocation.h",
+  "util/HighsSplay.h",
+  "util/HighsUtils.h"
+ ],
+ "presolve/HPresolveAnalysis.cpp": [
+  "lp_data/HighsModelUtils.h",
+  "presolve/HPresolve.h",
+  "presolve/PresolveTimer.h"
+ ],
+ "presolve/HPresolveInitialSweep.h": [
+  "lp_data/HConst.h",
+  "lp_data/HighsLp.h",
+  "lp_data/HighsOptions.h"
+ ],
+ "presolve/HPresolveEnumeration.cpp": [
+  "mip/HighsMipSolverData.h",
+  "mip/MipTimer.h",
+  "presolve/HPresolve.h",
+  "presolve/HPresolveUtils.h"
+ ],
+ "presolve/HPresolveImpliedInts.cpp": [
+  "presolve/HPresolve.h",
+  "presolve/HPresolveUtils.h"
+ ],
+ "presolve/HPresolveZeroCostSingleton.cpp": [
+  "presolve/HPresolve.h"
+ ],
+ "presolve/HPresolveParallelRowsAndCols.cpp": [
+  "mip/HighsMipSolverData.h",
+  "presolve/HPresolve.h",
+  "presolve/HPresolveUtils.h"
+ ],
+ "presolve/HPresolveColStuffing.cpp": [
+  "presolve/HPresolve.h",
+  "presolve/HPresolveUtils.h"
+ ],
+ "presolve/HPresolveProbingUtil.cpp": [
+  "mip/HighsMipSolverData.h",
+  "presolve/HPresolve.h",
+  "presolve/HPresolveUtils.h",
+  "util/HighsIntegers.h"
+ ],
+ "presolve/HighsPostsolveStack.cpp": [
+  "lp_data/HConst.h",
+  "lp_data/HighsModelUtils.h",
+  "lp_data/HighsOptions.h",
+  "presolve/HighsPostsolveStack.h",
+  "util/HighsCDouble.h",
+  "util/HighsUtils.h"
+ ],
+ "presolve/HPresolveStrengthenIneq.cpp": [
+  "presolve/HPresolve.h",
+  "presolve/HPresolveUtils.h"
+ ],
+ "presolve/HPresolveAggregator.cpp": [
+  "presolve/HPresolve.h",
+  "presolve/HPresolveUtils.h"
+ ],
+ "parallel/HighsSpinMutex.h": [],
+ "parallel/HighsCombinable.h": [
+  "parallel/HighsCacheAlign.h",
+  "parallel/HighsTaskExecutor.h"
+ ],
+ "parallel/HighsSchedulerConstants.h": [],
+ "parallel/HighsSplitDeque.h": [
+  "parallel/HighsBinarySemaphore.h",
+  "parallel/HighsCacheAlign.h",
+  "parallel/HighsSpinMutex.h",
+  "parallel/HighsTask.h",
+  "util/HighsRandom.h",
+  "util/HighsType.h"
+ ],
+ "parallel/HighsRaceTimer.h": [],
+ "parallel/HighsTaskExecutor.cpp": [
+  "parallel/HighsParallel.h",
+  "parallel/HighsTaskExecutor.h"
+ ],
+ "parallel/HighsMutex.h": [
+  "parallel/HighsSpinMutex.h",
+  "parallel/HighsTaskExecutor.h"
+ ],
+ "parallel/HighsParallel.h": [
+  "parallel/HighsMutex.h",
+  "parallel/HighsTaskExecutor.h"
+ ],
+ "parallel/HighsTaskExecutor.h": [
+  "parallel/HighsCacheAlign.h",
+  "parallel/HighsSchedulerConstants.h",
+  "parallel/HighsSplitDeque.h",
+  "util/HighsRandom.h",
+  "util/HighsType.h"
+ ],
+ "parallel/HighsTask.h": [
+  "parallel/HighsSpinMutex.h"
+ ],
+ "parallel/HighsCacheAlign.h": [
+  "parallel/HighsSchedulerConstants.h"
+ ],
+ "parallel/HighsBinarySemaphore.h": [
+  "parallel/HighsCacheAlign.h",
+  "parallel/HighsSchedulerConstants.h",
+  "parallel/HighsSpinMutex.h"
+ ],
+ "interfaces/highs_c_api.cpp": [
+  "Highs.h",
+  "interfaces/highs_c_api.h"
+ ],
+ "interfaces/highs_c_api.h": [
+  "lp_data/HighsCallbackStruct.h"
+ ],
+ "mip/HighsCutGeneration.cpp": [
+  "mip/HighsCutGeneration.h",
+  "mip/HighsDomain.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsTransformedLp.h",
+  "util/HighsIntegers.h"
+ ],
+ "mip/HighsFeasibilityJump.cpp": [
+  "mip/HighsMipSolverData.h",
+  "util/HighsSparseMatrix.h"
+ ],
+ "mip/HighsCliqueTable.cpp": [
+  "mip/HighsCliqueTable.h",
+  "mip/HighsCutPool.h",
+  "mip/HighsDomain.h",
+  "mip/HighsMipSolver.h",
+  "mip/HighsMipSolverData.h",
+  "parallel/HighsCombinable.h",
+  "parallel/HighsParallel.h",
+  "presolve/HighsPostsolveStack.h",
+  "util/HighsSplay.h"
+ ],
+ "mip/HighsTransformedLp.h": [
+  "lp_data/HConst.h",
+  "mip/HighsImplications.h",
+  "util/HighsCDouble.h",
+  "util/HighsSparseVectorSum.h",
+  "util/HighsType.h"
+ ],
+ "mip/HighsCliqueTable.h": [
+  "lp_data/HConst.h",
+  "util/HighsHash.h",
+  "util/HighsHashTree.h",
+  "util/HighsRandom.h"
+ ],
+ "mip/HighsTransformedLp.cpp": [
+  "mip/HighsMipSolverData.h",
+  "mip/HighsTransformedLp.h",
+  "util/HighsCDouble.h",
+  "util/HighsIntegers.h"
+ ],
+ "mip/HighsMipWorker.h": [
+  "mip/HighsConflictPool.h",
+  "mip/HighsCutPool.h",
+  "mip/HighsImplications.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsMipSolver.h",
+  "mip/HighsNodeQueue.h",
+  "mip/HighsPrimalHeuristics.h",
+  "mip/HighsPseudocost.h",
+  "mip/HighsSeparation.h"
+ ],
+ "mip/HighsGFkSolve.h": [
+  "lp_data/HConst.h"
+ ],
+ "mip/HighsNodeQueue.h": [
+  "lp_data/HConst.h",
+  "mip/HighsDomainChange.h",
+  "util/HighsCDouble.h",
+  "util/HighsRbTree.h"
+ ],
+ "mip/HighsLpRelaxation.cpp": [
+  "lp_data/HighsSolve.h",
+  "mip/HighsCutPool.h",
+  "mip/HighsDomain.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsMipSolver.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsMipWorker.h",
+  "mip/HighsPseudocost.h",
+  "mip/MipTimer.h",
+  "util/HighsCDouble.h",
+  "util/HighsHash.h",
+  "util/HighsSolverSelect.h"
+ ],
+ "mip/HighsImplications.h": [
+  "mip/HighsDomain.h",
+  "mip/HighsDomainChange.h",
+  "util/HighsHashTree.h"
+ ],
+ "mip/HighsDomain.cpp": [
+  "mip/HighsConflictPool.h",
+  "mip/HighsCutPool.h",
+  "mip/HighsDomain.h",
+  "mip/HighsMipSolverData.h"
+ ],
+ "mip/HighsTableauSeparator.cpp": [
+  "mip/HighsCutGeneration.h",
+  "mip/HighsLpAggregator.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsTableauSeparator.h",
+  "mip/HighsTransformedLp.h"
+ ],
+ "mip/HighsSeparation.h": [
+  "mip/HighsCutPool.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsSeparator.h"
+ ],
+ "mip/HighsRedcostFixing.h": [
+  "mip/HighsConflictPool.h",
+  "mip/HighsDomainChange.h"
+ ],
+ "mip/HighsLpAggregator.cpp": [
+  "mip/HighsLpAggregator.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsMipSolverData.h"
+ ],
+ "mip/HighsLpRelaxation.h": [
+  "Highs.h",
+  "mip/HighsConflictPool.h",
+  "mip/HighsMipSolver.h"
+ ],
+ "mip/HighsSeparator.h": [
+  "util/HighsType.h"
+ ],
+ "mip/HighsPseudocost.cpp": [
+  "mip/HighsMipSolverData.h",
+  "mip/HighsPseudocost.h"
+ ],
+ "mip/HighsCutGeneration.h": [
+  "util/HighsCDouble.h",
+  "util/HighsRandom.h",
+  "util/HighsType.h"
+ ],
+ "mip/HighsModkSeparator.cpp": [
+  "mip/HighsCutGeneration.h",
+  "mip/HighsGFkSolve.h",
+  "mip/HighsLpAggregator.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsModkSeparator.h",
+  "mip/HighsTransformedLp.h",
+  "util/HighsHash.h",
+  "util/HighsIntegers.h"
+ ],
+ "mip/HighsSearch.h": [
+  "mip/HighsConflictPool.h",
+  "mip/HighsDebugSol.h",
+  "mip/HighsDomain.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsMipSolver.h",
+  "mip/HighsMipWorker.h",
+  "mip/HighsNodeQueue.h",
+  "mip/HighsPseudocost.h",
+  "mip/HighsSeparation.h",
+  "presolve/HighsSymmetry.h",
+  "util/HighsHash.h"
+ ],
+ "mip/HighsDomain.h": [
+  "mip/HighsDomainChange.h",
+  "mip/HighsMipSolver.h",
+  "mip/HighsPseudocost.h",
+  "util/HighsCDouble.h",
+  "util/HighsRbTree.h"
+ ],
+ "mip/HighsDebugSol.cpp": [
+  "io/FilereaderMps.h",
+  "lp_data/HighsLpUtils.h",
+  "mip/HighsDebugSol.h",
+  "mip/HighsDomain.h",
+  "mip/HighsMipSolver.h",
+  "mip/HighsMipSolverData.h"
+ ],
+ "mip/HighsObjectiveFunction.cpp": [
+  "lp_data/HighsLp.h",
+  "mip/HighsCliqueTable.h",
+  "mip/HighsDomain.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsObjectiveFunction.h",
+  "util/HighsIntegers.h"
+ ],
+ "mip/HighsModkSeparator.h": [
+  "mip/HighsSeparator.h"
+ ],
+ "mip/HighsDomainChange.h": [
+  "util/HighsType.h"
+ ],
+ "mip/HighsPathSeparator.h": [
+  "mip/HighsMipSolver.h",
+  "mip/HighsSeparator.h",
+  "util/HighsRandom.h"
+ ],
+ "mip/HighsCutPool.cpp": [
+  "mip/HighsCutPool.h",
+  "mip/HighsDomain.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsMipSolverData.h",
+  "util/HighsCDouble.h",
+  "util/HighsHash.h"
+ ],
+ "mip/HighsPrimalHeuristics.h": [
+  "lp_data/HStruct.h",
+  "lp_data/HighsLp.h",
+  "util/HighsRandom.h"
+ ],
+ "mip/HighsMipSolver.cpp": [
+  "lp_data/HighsLpUtils.h",
+  "lp_data/HighsModelUtils.h",
+  "mip/HighsCliqueTable.h",
+  "mip/HighsCutPool.h",
+  "mip/HighsDomain.h",
+  "mip/HighsImplications.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsMipSolver.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsMipWorker.h",
+  "mip/HighsPseudocost.h",
+  "mip/HighsSearch.h",
+  "mip/HighsSeparation.h",
+  "mip/MipTimer.h",
+  "presolve/HPresolve.h",
+  "presolve/HighsPostsolveStack.h",
+  "presolve/PresolveComponent.h",
+  "util/HighsCDouble.h",
+  "util/HighsIntegers.h"
+ ],
+ "mip/HighsCutPool.h": [
+  "lp_data/HConst.h",
+  "mip/HighsDomain.h",
+  "mip/HighsDynamicRowMatrix.h"
+ ],
+ "mip/HighsDebugSol.h": [
+  "mip/HighsCliqueTable.h",
+  "mip/HighsDomain.h"
+ ],
+ "mip/HighsMachineSchedSeparator.h": [
+  "mip/HighsMipSolver.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsSeparator.h",
+  "util/HighsRandom.h"
+ ],
+ "mip/HighsPrimalHeuristics.cpp": [
+  "io/HighsIO.h",
+  "lp_data/HConst.h",
+  "lp_data/HighsLpUtils.h",
+  "mip/HighsCutGeneration.h",
+  "mip/HighsDomainChange.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsPrimalHeuristics.h",
+  "mip/MipTimer.h",
+  "util/HighsHash.h",
+  "util/HighsIntegers.h"
+ ],
+ "mip/HighsMachineSchedSeparator.cpp": [
+  "mip/HighsCutGeneration.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsMachineSchedSeparator.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsTransformedLp.h"
+ ],
+ "mip/HighsLpAggregator.h": [
+  "util/HighsSparseVectorSum.h"
+ ],
+ "mip/HighsImplications.cpp": [
+  "mip/HighsCliqueTable.h",
+  "mip/HighsImplications.h",
+  "mip/HighsMipSolverData.h",
+  "mip/MipTimer.h"
+ ],
+ "mip/HighsTableauSeparator.h": [
+  "mip/HighsSeparator.h"
+ ],
+ "mip/HighsMipWorker.cpp": [
+  "mip/HighsMipSolverData.h",
+  "mip/HighsMipWorker.h",
+  "mip/MipTimer.h"
+ ],
+ "mip/HighsConflictPool.cpp": [
+  "mip/HighsConflictPool.h",
+  "mip/HighsDomain.h"
+ ],
+ "mip/HighsDynamicRowMatrix.h": [
+  "util/HighsType.h"
+ ],
+ "mip/HighsSearch.cpp": [
+  "lp_data/HConst.h",
+  "mip/HighsCutGeneration.h",
+  "mip/HighsDomainChange.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsSearch.h"
+ ],
+ "mip/HighsConflictPool.h": [
+  "mip/HighsDomain.h",
+  "util/HighsType.h"
+ ],
+ "mip/HighsRedcostFixing.cpp": [
+  "mip/HighsMipSolverData.h",
+  "mip/HighsRedcostFixing.h"
+ ],
+ "mip/HighsSeparation.cpp": [
+  "mip/HighsCliqueTable.h",
+  "mip/HighsDomain.h",
+  "mip/HighsImplications.h",
+  "mip/HighsLpAggregator.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsMachineSchedSeparator.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsModkSeparator.h",
+  "mip/HighsPathSeparator.h",
+  "mip/HighsSeparation.h",
+  "mip/HighsTableauSeparator.h",
+  "mip/HighsTransformedLp.h"
+ ],
+ "mip/MipTimer.h": [],
+ "mip/HighsGFkSolve.cpp": [
+  "mip/HighsGFkSolve.h",
+  "util/HighsSplay.h"
+ ],
+ "mip/HighsMipSolverData.cpp": [
+  "lp_data/HighsLpUtils.h",
+  "lp_data/HighsModelUtils.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsPseudocost.h",
+  "mip/HighsRedcostFixing.h",
+  "mip/MipTimer.h",
+  "parallel/HighsParallel.h",
+  "presolve/HPresolve.h",
+  "util/HighsIntegers.h"
+ ],
+ "mip/HighsObjectiveFunction.h": [
+  "util/HighsType.h"
+ ],
+ "mip/HighsMipSolver.h": [
+  "Highs.h",
+  "lp_data/HighsCallback.h",
+  "lp_data/HighsOptions.h",
+  "parallel/HighsParallel.h"
+ ],
+ "mip/HighsPathSeparator.cpp": [
+  "mip/HighsCutGeneration.h",
+  "mip/HighsLpAggregator.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsPathSeparator.h",
+  "mip/HighsTransformedLp.h"
+ ],
+ "mip/HighsDynamicRowMatrix.cpp": [
+  "mip/HighsDynamicRowMatrix.h"
+ ],
+ "mip/HighsNodeQueue.cpp": [
+  "lp_data/HConst.h",
+  "mip/HighsDomain.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsNodeQueue.h",
+  "util/HighsSplay.h"
+ ],
+ "mip/HighsSeparator.cpp": [
+  "mip/HighsCutPool.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsMipSolver.h",
+  "mip/HighsMipSolverData.h",
+  "mip/HighsSeparator.h"
+ ],
+ "mip/HighsPseudocost.h": [
+  "util/HighsType.h"
+ ],
+ "mip/HighsMipSolverData.h": [
+  "mip/HighsCliqueTable.h",
+  "mip/HighsConflictPool.h",
+  "mip/HighsCutPool.h",
+  "mip/HighsDebugSol.h",
+  "mip/HighsDomain.h",
+  "mip/HighsImplications.h",
+  "mip/HighsLpRelaxation.h",
+  "mip/HighsMipWorker.h",
+  "mip/HighsNodeQueue.h",
+  "mip/HighsObjectiveFunction.h",
+  "mip/HighsPrimalHeuristics.h",
+  "mip/HighsPseudocost.h",
+  "mip/HighsRedcostFixing.h",
+  "mip/HighsSearch.h",
+  "mip/HighsSeparation.h",
+  "parallel/HighsParallel.h",
+  "presolve/HighsPostsolveStack.h",
+  "presolve/HighsSymmetry.h",
+  "util/HighsTimer.h"
+ ],
+ "qpsolver/quass.cpp": [
+  "Highs.h",
+  "lp_data/HighsAnalysis.h",
+  "qpsolver/basis.hpp",
+  "qpsolver/dantzigpricing.hpp",
+  "qpsolver/devexpricing.hpp",
+  "qpsolver/factor.hpp",
+  "qpsolver/gradient.hpp",
+  "qpsolver/instance.hpp",
+  "qpsolver/quass.hpp",
+  "qpsolver/ratiotest.hpp",
+  "qpsolver/reducedcosts.hpp",
+  "qpsolver/reducedgradient.hpp",
+  "qpsolver/scaling.hpp",
+  "qpsolver/snippets.hpp",
+  "qpsolver/steepestedgepricing.hpp"
+ ],
+ "qpsolver/pricing.hpp": [
+  "qpsolver/qpvector.hpp"
+ ],
+ "qpsolver/basis.cpp": [
+  "qpsolver/basis.hpp"
+ ],
+ "qpsolver/basis.hpp": [
+  "qpsolver/instance.hpp",
+  "qpsolver/pricing.hpp",
+  "qpsolver/qpconst.hpp",
+  "qpsolver/runtime.hpp",
+  "qpsolver/snippets.hpp",
+  "util/HFactor.h",
+  "util/HVector.h",
+  "util/HVectorBase.h"
+ ],
+ "qpsolver/a_asm.cpp": [
+  "qpsolver/a_asm.hpp",
+  "qpsolver/quass.hpp",
+  "util/HighsCDouble.h"
+ ],
+ "qpsolver/feasibility_bounded.hpp": [
+  "Highs.h",
+  "qpsolver/a_asm.hpp"
+ ],
+ "qpsolver/reducedgradient.hpp": [
+  "qpsolver/basis.hpp",
+  "qpsolver/qpvector.hpp",
+  "qpsolver/runtime.hpp"
+ ],
+ "qpsolver/QpAsmWrapper.cpp": [
+  "model/HighsHessianUtils.h",
+  "qpsolver/QpAsmWrapper.h",
+  "qpsolver/a_quass.hpp",
+  "qpsolver/runtime.hpp"
+ ],
+ "qpsolver/qpconst.hpp": [],
+ "qpsolver/QpAsmWrapper.h": [
+  "lp_data/HighsQpSolverObject.h",
+  "lp_data/HighsSolution.h"
+ ],
+ "qpsolver/qpvector.hpp": [],
+ "qpsolver/snippets.hpp": [],
+ "qpsolver/statistics.hpp": [],
+ "qpsolver/ratiotest.cpp": [
+  "qpsolver/ratiotest.hpp"
+ ],
+ "qpsolver/a_asm.hpp": [
+  "lp_data/HighsCallback.h",
+  "qpsolver/instance.hpp",
+  "qpsolver/qpconst.hpp",
+  "qpsolver/settings.hpp",
+  "qpsolver/statistics.hpp",
+  "util/HighsTimer.h"
+ ],
+ "qpsolver/factor.hpp": [
+  "qpsolver/matrix.hpp",
+  "qpsolver/qpconst.hpp",
+  "qpsolver/runtime.hpp"
+ ],
+ "qpsolver/steepestedgepricing.hpp": [
+  "qpsolver/basis.hpp",
+  "qpsolver/pricing.hpp",
+  "qpsolver/runtime.hpp"
+ ],
+ "qpsolver/runtime.hpp": [
+  "qpsolver/instance.hpp",
+  "qpsolver/qpconst.hpp",
+  "qpsolver/settings.hpp",
+  "qpsolver/statistics.hpp",
+  "util/HighsTimer.h"
+ ],
+ "qpsolver/instance.hpp": [
+  "qpsolver/matrix.hpp",
+  "qpsolver/qpvector.hpp"
+ ],
+ "qpsolver/a_quass.cpp": [
+  "qpsolver/a_asm.hpp",
+  "qpsolver/a_quass.hpp",
+  "qpsolver/feasibility_bounded.hpp",
+  "qpsolver/feasibility_highs.hpp"
+ ],
+ "qpsolver/quass.hpp": [
+  "lp_data/HighsCallback.h",
+  "qpsolver/basis.hpp",
+  "qpsolver/eventhandler.hpp",
+  "qpsolver/factor.hpp",
+  "qpsolver/instance.hpp",
+  "qpsolver/runtime.hpp"
+ ],
+ "qpsolver/gradient.hpp": [
+  "qpsolver/qpvector.hpp",
+  "qpsolver/runtime.hpp"
+ ],
+ "qpsolver/feasibility_highs.hpp": [
+  "Highs.h",
+  "qpsolver/a_asm.hpp"
+ ],
+ "qpsolver/eventhandler.hpp": [],
+ "qpsolver/scaling.cpp": [
+  "qpsolver/scaling.hpp"
+ ],
+ "qpsolver/a_quass.hpp": [
+  "Highs.h",
+  "qpsolver/a_asm.hpp",
+  "qpsolver/instance.hpp",
+  "qpsolver/qpconst.hpp",
+  "qpsolver/settings.hpp"
+ ],
+ "qpsolver/devexpricing.hpp": [
+  "qpsolver/basis.hpp",
+  "qpsolver/pricing.hpp",
+  "qpsolver/reducedcosts.hpp",
+  "qpsolver/runtime.hpp"
+ ],
+ "qpsolver/matrix.hpp": [
+  "lp_data/HStruct.h",
+  "qpsolver/qpvector.hpp"
+ ],
+ "qpsolver/dantzigpricing.hpp": [
+  "qpsolver/basis.hpp",
+  "qpsolver/pricing.hpp",
+  "qpsolver/reducedcosts.hpp",
+  "qpsolver/runtime.hpp"
+ ],
+ "qpsolver/settings.hpp": [
+  "qpsolver/eventhandler.hpp",
+  "qpsolver/qpconst.hpp",
+  "qpsolver/statistics.hpp"
+ ],
+ "qpsolver/reducedcosts.hpp": [
+  "qpsolver/basis.hpp",
+  "qpsolver/gradient.hpp",
+  "qpsolver/qpvector.hpp",
+  "qpsolver/runtime.hpp"
+ ],
+ "qpsolver/ratiotest.hpp": [
+  "qpsolver/runtime.hpp"
+ ],
+ "qpsolver/scaling.hpp": [
+  "qpsolver/runtime.hpp"
+ ],
+ "io/LoadOptions.cpp": [
+  "io/LoadOptions.h",
+  "util/stringutil.h"
+ ],
+ "io/LpReader.h": [
+  "io/Filereader.h",
+  "io/HighsIO.h",
+  "model/HighsModel.h"
+ ],
+ "io/HighsIO.h": [
+  "lp_data/HighsCallback.h"
+ ],
+ "io/FilereaderLp.cpp": [
+  "io/FilereaderLp.h",
+  "io/LpReader.h",
+  "lp_data/HighsLpUtils.h"
+ ],
+ "io/HMPSIO.cpp": [
+  "io/HMPSIO.h",
+  "lp_data/HConst.h",
+  "lp_data/HighsLp.h",
+  "lp_data/HighsModelUtils.h",
+  "lp_data/HighsOptions.h",
+  "util/HighsUtils.h",
+  "util/stringutil.h"
+ ],
+ "io/Filereader.h": [
+  "io/HighsIO.h",
+  "lp_data/HighsOptions.h",
+  "model/HighsModel.h"
+ ],
+ "io/Filereader.cpp": [
+  "io/Filereader.h",
+  "io/FilereaderLp.h",
+  "io/FilereaderMps.h",
+  "io/HighsIO.h"
+ ],
+ "io/HMPSIO.h": [
+  "io/Filereader.h",
+  "util/HighsType.h"
+ ],
+ "io/LoadOptions.h": [
+  "lp_data/HighsOptions.h"
+ ],
+ "io/FilereaderLp.h": [
+  "io/Filereader.h",
+  "io/HighsIO.h"
+ ],
+ "io/FilereaderMps.h": [
+  "io/Filereader.h",
+  "lp_data/HighsStatus.h"
+ ],
+ "io/HMpsFF.cpp": [
+  "io/HMpsFF.h",
+  "lp_data/HighsModelUtils.h"
+ ],
+ "io/LpReader.cpp": [
+  "io/LpReader.h"
+ ],
+ "io/FilereaderMps.cpp": [
+  "io/FilereaderMps.h",
+  "io/HMPSIO.h",
+  "io/HMpsFF.h",
+  "lp_data/HighsLp.h",
+  "lp_data/HighsLpUtils.h",
+  "lp_data/HighsModelUtils.h"
+ ],
+ "io/HighsIO.cpp": [
+  "HighsExternalApi.h",
+  "io/HighsIO.h",
+  "lp_data/HighsLp.h",
+  "lp_data/HighsOptions.h"
+ ],
+ "io/HMpsFF.h": [
+  "io/HighsIO.h",
+  "model/HighsModel.h",
+  "util/stringutil.h"
+ ],
+ "simplex/HEkkDualRow.h": [
+  "simplex/HEkk.h",
+  "util/HVector.h"
+ ],
+ "simplex/HEkkDualMulti.cpp": [
+  "io/HighsIO.h",
+  "lp_data/HConst.h",
+  "parallel/HighsParallel.h",
+  "simplex/HEkkDual.h",
+  "simplex/SimplexTimer.h"
+ ],
+ "simplex/HEkkDualRHS.h": [
+  "simplex/HEkk.h",
+  "util/HVector.h"
+ ],
+ "simplex/HEkkDualRHS.cpp": [
+  "simplex/HEkkDualRHS.h",
+  "simplex/SimplexTimer.h"
+ ],
+ "simplex/HEkk.h": [
+  "lp_data/HighsCallback.h",
+  "simplex/HSimplexNla.h",
+  "simplex/HighsSimplexAnalysis.h",
+  "util/HSet.h",
+  "util/HighsHash.h",
+  "util/HighsRandom.h"
+ ],
+ "simplex/HEkk.cpp": [
+  "lp_data/HighsLpSolverObject.h",
+  "lp_data/HighsLpUtils.h",
+  "lp_data/HighsModelUtils.h",
+  "lp_data/HighsSolutionDebug.h",
+  "parallel/HighsParallel.h",
+  "simplex/HEkk.h",
+  "simplex/HEkkDual.h",
+  "simplex/HEkkPrimal.h",
+  "simplex/HSimplexDebug.h",
+  "simplex/HSimplexReport.h",
+  "simplex/SimplexTimer.h"
+ ],
+ "simplex/HEkkPrimal.h": [
+  "simplex/HEkk.h",
+  "util/HSet.h"
+ ],
+ "simplex/HEkkControl.cpp": [
+  "simplex/HEkk.h"
+ ],
+ "simplex/HSimplex.h": [
+  "lp_data/HighsInfo.h",
+  "lp_data/HighsLp.h"
+ ],
+ "simplex/HEkkInterface.cpp": [
+  "lp_data/HighsLpUtils.h",
+  "simplex/HEkk.h"
+ ],
+ "simplex/HSimplexReport.cpp": [
+  "simplex/HSimplexReport.h"
+ ],
+ "simplex/SimplexTimer.h": [],
+ "simplex/HSimplexNlaFreeze.cpp": [
+  "simplex/HSimplexNla.h"
+ ],
+ "simplex/HighsSimplexAnalysis.cpp": [
+  "parallel/HighsParallel.h",
+  "simplex/HighsSimplexAnalysis.h",
+  "simplex/SimplexTimer.h",
+  "util/FactorTimer.h"
+ ],
+ "simplex/HSimplexNlaProductForm.cpp": [
+  "simplex/HSimplexNla.h"
+ ],
+ "simplex/SimplexConst.h": [
+  "util/HighsType.h"
+ ],
+ "simplex/HighsSimplexAnalysis.h": [
+  "lp_data/HighsLp.h",
+  "lp_data/HighsOptions.h",
+  "simplex/SimplexConst.h",
+  "util/HFactor.h"
+ ],
+ "simplex/HSimplexDebug.cpp": [
+  "lp_data/HighsDebug.h",
+  "simplex/HSimplexDebug.h"
+ ],
+ "simplex/HSimplexDebug.h": [
+  "lp_data/HighsLpSolverObject.h"
+ ],
+ "simplex/SimplexStruct.h": [
+  "lp_data/HConst.h",
+  "simplex/SimplexConst.h"
+ ],
+ "simplex/HSimplex.cpp": [
+  "simplex/HSimplex.h"
+ ],
+ "simplex/HEkkDebug.cpp": [
+  "lp_data/HighsDebug.h",
+  "lp_data/HighsModelUtils.h",
+  "simplex/HEkk.h",
+  "simplex/HSimplexReport.h",
+  "simplex/SimplexTimer.h"
+ ],
+ "simplex/HSimplexReport.h": [
+  "lp_data/HighsOptions.h",
+  "simplex/HSimplex.h"
+ ],
+ "simplex/HSimplexNla.cpp": [
+  "parallel/HighsParallel.h",
+  "simplex/HSimplex.h",
+  "simplex/HSimplexNla.h"
+ ],
+ "simplex/HApp.h": [
+  "lp_data/HighsLpSolverObject.h",
+  "lp_data/HighsLpUtils.h",
+  "lp_data/HighsSolution.h",
+  "lp_data/HighsSolve.h",
+  "parallel/HighsParallel.h",
+  "simplex/HEkk.h",
+  "simplex/HSimplex.h",
+  "util/HighsUndoStack.h"
+ ],
+ "simplex/HSimplexNla.h": [
+  "lp_data/HighsDebug.h",
+  "simplex/HighsSimplexAnalysis.h",
+  "simplex/SimplexStruct.h",
+  "util/HFactor.h"
+ ],
+ "simplex/HSimplexNlaDebug.cpp": [
+  "simplex/HSimplexNla.h",
+  "util/HighsRandom.h"
+ ],
+ "simplex/HEkkDual.cpp": [
+  "lp_data/HighsLpUtils.h",
+  "parallel/HighsParallel.h",
+  "simplex/HEkkDual.h",
+  "simplex/HEkkPrimal.h",
+  "simplex/SimplexTimer.h"
+ ],
+ "simplex/HEkkDual.h": [
+  "simplex/HEkk.h",
+  "simplex/HEkkDualRHS.h",
+  "simplex/HEkkDualRow.h",
+  "simplex/HSimplex.h",
+  "util/HVector.h",
+  "util/HVectorBase.h"
+ ],
+ "simplex/HEkkDualRow.cpp": [
+  "simplex/HEkkDualRow.h",
+  "simplex/HSimplexDebug.h",
+  "simplex/SimplexTimer.h",
+  "util/HighsCDouble.h",
+  "util/HighsSort.h"
+ ],
+ "simplex/HEkkPrimal.cpp": [
+  "simplex/HEkkDual.h",
+  "simplex/HEkkPrimal.h",
+  "simplex/SimplexTimer.h",
+  "util/HighsSort.h"
+ ]
+}

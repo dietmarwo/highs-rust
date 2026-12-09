@@ -1,0 +1,199 @@
+=== level 0: 37 components, 4487 lines
+      91 HighsExternalDeps
+      34 ipm/basiclu/basiclu_obj_factorize
+      19 ipm/basiclu/basiclu_obj_free
+      34 ipm/basiclu/basiclu_obj_get_factors
+      46 ipm/basiclu/basiclu_obj_initialize
+      29 ipm/basiclu/basiclu_obj_solve_dense
+      42 ipm/basiclu/basiclu_obj_solve_for_update
+      32 ipm/basiclu/basiclu_obj_solve_sparse
+      31 ipm/basiclu/basiclu_obj_update
+     173 ipm/basiclu/lu_list
+      19 ipm/hipo/factorhighs/ReturnValues
+      57 ipm/ipx/ipx_status
+      52 ipm/ipx/multistream
+      25 ipm/ipx/timer
+     642 mip/MipTimer
+      38 parallel/HighsRaceTimer
+      21 parallel/HighsSchedulerConstants
+      52 parallel/HighsSpinMutex
+     155 pdlp/HiPdlpTimer
+     154 pdlp/cupdlp/cuda/test_cublas
+      79 pdlp/cupdlp/cuda/test_cuda_linalg
+     342 pdlp/cupdlp/glbopts
+     224 pdlp/hipdlp/gpu_backend
+      62 pdlp/hipdlp/pdlp_gpu_debug
+      66 pdlp/hipdlp/solver_results
+     249 presolve/PresolveTimer
+      30 qpsolver/eventhandler
+      35 qpsolver/qpconst
+     242 qpsolver/qpvector
+      36 qpsolver/snippets
+      30 qpsolver/statistics
+     414 simplex/SimplexTimer
+     176 util/HighsAvailableMemory
+     340 util/HighsCDouble
+      36 util/HighsInt
+      70 util/HighsUndoStack
+     310 util/stringutil
+=== level 1: 10 components, 3874 lines
+    2648 ipm/basiclu/basiclu, ipm/basiclu/basiclu_factorize, ipm/basiclu/basiclu_get_factors, ipm/basiclu/basiclu_initialize, ipm/basiclu/basiclu_object, ipm/basiclu/basiclu_solve_dense, ...  CYCLE(11)
+     104 ipm/hipo/ipm/Status
+      86 parallel/HighsCacheAlign
+     166 parallel/HighsTask
+     447 pdlp/cupdlp/cupdlp_defs
+      76 pdlp/hipdlp/pdhg_kernels
+      22 qpsolver/pricing
+      85 qpsolver/settings
+     219 util/HighsDynamicLibrary
+      21 util/HighsType
+=== level 2: 36 components, 10627 lines
+      32 ipm/IpxSolution
+     124 ipm/basiclu/lu_condest
+     101 ipm/basiclu/lu_dfs
+      60 ipm/basiclu/lu_factorize_bump
+     205 ipm/basiclu/lu_file
+      53 ipm/basiclu/lu_garbage_perm
+      58 ipm/basiclu/lu_initialize
+     188 ipm/basiclu/lu_markowitz
+      51 ipm/basiclu/lu_matrix_norm
+     155 ipm/basiclu/lu_residual_test
+     512 ipm/basiclu/lu_singletons
+     129 ipm/basiclu/lu_solve_dense
+     360 ipm/basiclu/lu_solve_for_update
+     284 ipm/basiclu/lu_solve_sparse
+      48 ipm/basiclu/lu_solve_symbolic
+     140 ipm/basiclu/lu_solve_triangular
+       9 ipm/ipx/ipx_config
+     509 lp_data/HConst
+      78 lp_data/HighsCallbackStruct
+      48 mip/HighsDomainChange
+     301 mip/HighsDynamicRowMatrix
+     111 parallel/HighsBinarySemaphore
+    2994 pdlp/cupdlp/cupdlp_linalg, pdlp/cupdlp/cupdlp_utils  CYCLE(2)
+     273 simplex/SimplexConst
+      81 util/HFactorConst
+     286 util/HSet
+      83 util/HighsDataStack
+     107 util/HighsDisjointSets
+    1299 util/HighsHash
+     212 util/HighsIntegers
+     561 util/HighsMatrixSlice
+      63 util/HighsMemoryAllocation
+     452 util/HighsRbTree
+      98 util/HighsSparseVectorSum
+     135 util/HighsSplay
+     427 util/HighsTimer
+=== level 3: 17 components, 10070 lines
+     442 ipm/basiclu/lu_build_factors
+    1247 ipm/basiclu/lu_pivot
+     199 ipm/basiclu/lu_setup_bump
+     908 ipm/basiclu/lu_update
+      27 ipm/hipo/auxiliary/IntConfig
+     111 ipm/ipx/ipx_info
+     298 lp_data/HStruct
+      23 lp_data/HighsAnalysis
+     545 mip/HighsGFkSolve
+    2485 pdlp/cupdlp/cupdlp_proj, pdlp/cupdlp/cupdlp_restart, pdlp/cupdlp/cupdlp_solver, pdlp/cupdlp/cupdlp_step  CYCLE(4)
+     449 pdlp/cupdlp/cupdlp_scaling
+     264 simplex/SimplexStruct
+     373 util/HVectorBase
+    1472 util/HighsHashTree
+     490 util/HighsLinearSumBounds
+     242 util/HighsRandom
+     495 util/HighsSort
+=== level 4: 10 components, 1917 lines
+     112 ipm/hipo/auxiliary/VectorOperations
+     165 ipm/hipo/factorhighs/CliqueStack
+      62 ipm/hipo/factorhighs/FactorHighsSettings
+      43 ipm/hipo/ipm/IpmData
+      97 ipm/hipo/ipm/Parameters
+     625 parallel/HighsSplitDeque
+      15 pdlp/cupdlp/cupdlp
+     577 qpsolver/matrix
+     199 util/FactorTimer
+      22 util/HVector
+=== level 5: 5 components, 1099 lines
+     222 ipm/hipo/auxiliary/KrylovMethods
+      30 ipm/hipo/factorhighs/FactorHighsOptions
+     114 ipm/hipo/factorhighs/Timing
+     658 parallel/HighsMutex, parallel/HighsParallel, parallel/HighsTaskExecutor  CYCLE(3)
+      75 qpsolver/instance
+=== level 6: 3 components, 618 lines
+     457 ipm/hipo/auxiliary/Auxiliary
+     116 parallel/HighsCombinable
+      45 qpsolver/runtime
+=== level 7: 4 components, 793 lines
+     437 qpsolver/factor
+      46 qpsolver/gradient
+     172 qpsolver/ratiotest
+     138 qpsolver/scaling
+=== level 8: 1 components, 119476 lines
+  119476 Highs, HighsExternalApi, io/Filereader, io/FilereaderLp, io/FilereaderMps, io/HMPSIO, ...  CYCLE(142)
+=== level 9: 50 components, 22100 lines
+    4652 interfaces/highs_c_api
+      86 io/LoadOptions
+     291 ipm/hipo/factorhighs/DenseFactKernel
+      70 ipm/hipo/factorhighs/DgemmParallel
+     204 ipm/hipo/factorhighs/FactorHighs_c_api
+     128 ipm/hipo/factorhighs/KrylovMethodsIpm
+     215 ipm/hipo/ipm/Refine
+      53 ipm/ipx/basiclu_wrapper
+     157 ipm/ipx/crossover
+      21 ipm/ipx/guess_basis
+      47 ipm/ipx/ipx_c
+      26 ipm/ipx/linear_operator
+      79 ipm/ipx/lu_factorization
+      54 ipm/ipx/maxvolume
+      60 ipm/ipx/sparse_utils
+      39 ipm/ipx/starting_basis
+      29 ipm/ipx/symbolic_invert
+      37 ipm/ipx/utils
+     181 lp_data/HighsDeprecated
+     202 lp_data/HighsInfoDebug
+    4650 lp_data/HighsInterface
+     139 mip/HighsFeasibilityJump
+     248 presolve/HPresolveAggregator
+     257 presolve/HPresolveColStuffing
+     276 presolve/HPresolveDependent
+     584 presolve/HPresolveDominatedCols
+     361 presolve/HPresolveDualFixing
+     532 presolve/HPresolveEnumeration
+     863 presolve/HPresolveFourierMotzkin
+     192 presolve/HPresolveImpliedInts
+     772 presolve/HPresolveParallelRowsAndCols
+     498 presolve/HPresolveProbing
+     426 presolve/HPresolveProbingUtil
+     259 presolve/HPresolveSparsify
+     275 presolve/HPresolveStrengthenIneq
+     109 presolve/HPresolveTest
+     329 presolve/HPresolveVarBndAggregation
+      74 presolve/HPresolveZeroCostSingleton
+     341 presolve/ICrashX
+     146 simplex/HEkkControl
+    1722 simplex/HEkkDebug
+    1020 simplex/HEkkDualMulti
+      26 simplex/HEkkInterface
+     373 simplex/HSimplexNlaDebug
+      28 simplex/HSimplexNlaFreeze
+     113 simplex/HSimplexNlaProductForm
+     231 util/HFactorExtend
+     304 util/HFactorRefactor
+     122 util/HFactorUtils
+     199 util/HighsMatrixPic
+=== level 10: 10 components, 6379 lines
+     283 ipm/hipo/factorhighs/DenseFactHybrid
+     154 ipm/hipo/factorhighs/FactorHighs_c_api_example
+      20 ipm/ipx/basiclu_kernel
+      74 ipm/ipx/conjugate_residuals
+      45 ipm/ipx/diagonal_precond
+     106 ipm/ipx/forrest_tomlin
+      44 ipm/ipx/normal_matrix
+      44 ipm/ipx/power_method
+      69 ipm/ipx/splitted_normal_matrix
+    5540 lp_data/Highs
+=== level 11: 2 components, 114 lines
+      66 ipm/ipx/kkt_solver_basis
+      48 ipm/ipx/kkt_solver_diag
+
+Cycles: [(3, 658), (2, 2994), (4, 2485), (142, 119476), (11, 2648)]
