@@ -8,19 +8,12 @@ Dietmar asked to continue with the LP driver and to use Opus for the implementat
 
 ## Where the work stands, and how to resume
 
-*Kept up to date, so that a stopped session (for example at a usage limit) loses nothing.*
+**Phase 8 is finished** (9 December 2026); the sign-off is the last section of this log.
 
-- **On GitHub (`dietmarwo/highs-rust`):**
-  - branch `highs-port`: the last state that passed the gate (all phases at 1×, Phase 8 at 10×, both widths). The pull request is made from it.
-  - branch `wip-phase8`: backups of the working tree while a stage is in work, with the pending patches of the mutation checks in `wip-patches/`. Unverified; not for merging.
-- **On the work machine:** `/home/claude/highs-rust` is the working tree (the agent of the stage in work edits it); `/home/claude/snap/` has a tarball per finished stage; `/home/claude/out/*.patch` are the patches of the mutation checks.
-- **Open, in this order:**
-  1. Stage 8e is ported (in the working tree and on `wip-phase8`); the main session's verification runs (`/tmp/v8e/run.sh`, restartable) decide when it goes to `highs-port`. Then its mutation check.
-  2. The mutation checks of 8d and 8f (one Opus agent in `/home/claude/mut8d`; result as `out/8d-8f-mutants.patch`), then that of 8e. (8c's is done and merged.)
-  3. Done: the two fixes from the 50× runs of 8c and 8d (a true move of the LP; no generated run on a model with NaN data) are verified and on `highs-port`.
-  4. Phase 8 sign-off: the whole gate at 1× and Phase 8 at 10× and 50× in both widths; the closing rerun of the Phase 8 mutants.
-  5. The pull request from `highs-port` to `main`, and its merge.
-- **If an agent stops at a usage limit:** its work is in the files it wrote. After the limit resets, send it a message to continue; it resumes from its saved transcript.
+- **On GitHub (`dietmarwo/highs-rust`):** the port is on `main`, merged from the branch `highs-port` by pull request. The branch `wip-phase8` holds unverified backups made during the work and can be deleted.
+- **On the work machine:** `/home/claude/highs-rust` is the working tree; `/home/claude/snap/` has a tarball per finished stage; `/home/claude/out/*.patch` are the patches of the mutation checks (all merged).
+- **Next:** Phase 9 (presolve), see PLAN.md.
+- **For later phases, what kept the work safe:** an agent that stops at a usage limit or a restart keeps its files and its transcript, and a message to it resumes it; long runs are restartable scripts with a marker file per step; mutation checks run in a copy of the tree, never in the working tree; the verified state goes to the pull request branch after each stage, and the working tree to a backup branch in between.
 
 ## Scope and stages
 
@@ -31,9 +24,9 @@ The stage plan is PLAN.md §6b. The `Highs` class also drives presolve, IPX, PDL
 | 8a | `HighsSolve.cpp`, `HighsSolverSelect` and its models, `highs::parallel` (serial), `HighsExternalApi::isAvailable` | about 4,600 | ✅ (see below) |
 | 8b | The `Highs` class without solving | about 4,500 | ✅ (see below) |
 | 8c | `Highs::run` for an LP without presolve | about 3,500 | ✅ (see below) |
-| 8d | Model changes | about 2,900 | ◐ gates pass; mutation check open |
-| 8e | Basis and analysis API, IIS, multi-objective | about 4,500 | ◐ gates pass; mutation check open |
-| 8f | `app/RunHighs` | about 1,000 | ◐ gates pass; mutation check open |
+| 8d | Model changes | about 2,900 | ✅ (see below) |
+| 8e | Basis and analysis API, IIS, multi-objective | about 4,500 | ✅ (see below) |
+| 8f | `app/RunHighs` | about 1,000 | ✅ (see below) |
 
 ## Stage 8a: solveLp and solver selection
 
@@ -345,7 +338,13 @@ The 1,203 rejected runs of the random programs: 985 on a stub (the MIP solver 75
 
 With both fixes, Phases 7 and 8 pass at 1× and the four program runs pass at 50× (15,000 programs each), in both widths.
 
-**Open for 8d:** the mutation check.
+**Mutants** (an Opus agent in a copy of the tree): P8-M397 to P8-M524, 128 mutants. 41 are in the public methods of `highs.rs` (adding, sense and offset, integrality, costs, bounds, coefficients, the get functions, deleting, scaling), 79 in the interface functions (`addColsInterface` 11, `addRowsInterface` 6, the delete functions 16, the change functions 19, the scale functions 5, `setNonbasicStatusInterface` 8, the two append functions 10, the get functions 4), and 8 in the fixes of this stage (the H47 tracking and note, H34, `move_out`).
+
+- **Killed: 115.** 105 at the first run, 10 by the new test `highs_changes_mutant_edges_match` (4 programs): null arrays that must be rejected before they are read; PAMI from a cold start (kept) and from a hot start (rejected for H47); `feasibleWrtBounds` after `setBasis()` with bounds moved by 1e-9; and stale row names after a solve (rejected for H34). The two note-dropping mutants (H47 in PAMI, H34) had survived the gate at 1×, where the notes did not fire.
+- **Equivalent: 11.** P8-M440, M446, M454, M479 and M488 by reading the callee; P8-M507, M508, M511, M513, M515 and M516 are the upkeep of the simplex basis in the two append functions, which is dead code: `HEkk::addCols` and `addRows` clear the simplex basis right after (`kExtendInvertWhenAddingRows` is false).
+- **Unreached: 2.** P8-M519 needs a PAMI phase 2 entered from phase 1 without a refactorisation; P8-M521 needs a matrix message about an illegal index after the names went stale, and every entry point rejects such a matrix first.
+
+**8d is closed.**
 
 ## Stage 8e: basis and analysis API, IIS, multi-objective
 
@@ -399,7 +398,25 @@ In the random programs at 10×, 45,000 calls of this stage are accepted, 9,349 o
 
 **The 50× run, and one gate fix.** The main session ran the analysis programs at 50× (15,000 programs). Case 13,104 did not match in either width: the reference printed its timer reports (`FactorLevel0-time` to `FactorLevel2-time`, `SimplexInner-time`) and the port did not. The program had set `highs_analysis_level = 511` through the generic option step of stage 8b and then called `feasibilityRelaxation` and `writeIisModel`. That level is outside the gate's domain (stage 8c: only 0 and 1, because the timer reports print wall-clock times with `printf`, which `output_flag` does not hide), but the generator applied the domain only to `run`, `presolve` and `postsolve`. It now applies it also to the three operations of this stage that solve in the object or with its options: `feasibilityRelaxation` (131), `getIis` (134) and `writeIisModel` (147). `getIllConditioning` solves in a fresh object with default options and stays as it was. The port is unchanged. The harness got one more debugging aid from this: with `HIGHS_ORACLE_LOG_TO=<file>`, the port's output goes to `<file>.rust` next to the reference's, for a diff.
 
-**Open for 8e:** the mutation check.
+**Mutants** (an Opus agent in a copy of the tree; the final run of all 171 came after the gate fix above): P8-M600 to P8-M770, 171 mutants in `highs_iis.rs`, `highs_interface.rs`, `highs.rs` and `hekk.rs`.
+
+| Group | Mutants |
+|---|---:|
+| `HighsIis` (trivial, row value bounds, deduce, setLp, statuses, compute, the bound relaxation, the checks and reports) | 41 |
+| `getIis`, its return, `writeIisModel` | 14 |
+| The elasticity filter and `feasibilityRelaxation` | 28 |
+| The basis API (inverse rows and columns, solves, reduced rows and columns, `getKappa`, basic variables, put and get iterate) | 28 |
+| Rays | 16 |
+| Standard form LP (with its cache) | 14 |
+| Fixed LP | 5 |
+| Multi-objective | 18 |
+| Ill-conditioning, ranging, objective bound scaling, crossover, `HighsOptions::assign`, the H47 callback note | 7 |
+
+- **Killed: 160.** 148 at the first run, 12 only by the new edge test `highs_analysis_mutant_edges_match` (12 programs: a trivial IIS at 1.5 times the tolerance, `getIis` without rows under four strategies, `infinite_bound` changed after `passModel`, a relaxation with a bound violated by 2e10, the fixed LP of semi-continuous columns, `getKappa` on a 7×7 basis that takes all five passes and on a scaled LP, rays right after `passModel`, crossover of a MIP, and a lexicographic run with a negative maximum). Two of the edges assert a rejection with its note text (`getKappa` on a row-wise matrix; H71).
+- **Equivalent: 4** (P8-M621, M636, M714, M770; the argument is in the comment above each entry).
+- **Unreached: 7.** P8-M620 and M765 need presolve and the MIP solver; M623, M626 and M635 need an interrupted or timed-out inner solve or a callback type that only a later phase raises; M644 and M747 need a state that no call sequence builds.
+
+The edges pass in both widths in the main tree. **8e is closed.**
 
 ## Stage 8f: the highs command-line program
 
@@ -431,4 +448,52 @@ In the random programs at 10×, 45,000 calls of this stage are accepted, 9,349 o
 
 Of the edge processes, 37 are outside the port's domain: 20 CLI11 forms and 17 stubs.
 
-**Open for 8f:** the mutation check.
+**Mutants** (the same agent): P8-M525 to P8-M569, 45 mutants: `main.rs` 14, `highs_runtime_options.rs` 17, `cli11.rs` 10, `cxx/ub.rs` 2 and two in `highs.rs` (the solution style of `run`, the third-party notice). The runner `tools/mutants.py` takes a file of the command-line crate as `../highs-cli/src/<file>`.
+
+- **Killed: 41.** 40 at the first run, one by the new test `highs_cli_mutant_edges_match` (`--help` must end with exit code 2 and its reason).
+- **Equivalent: 1** (P8-M545). **Unreached: 3** (P8-M536, M539, M540): they need a command line that makes a note of undefined behaviour and then ends normally, and none was found.
+
+**A port bug found by the mutation check, and fixed.** Looking for such a command line, the agent ran the H52 reproducer (`docs/upstream/h52-dualize-direct.opt` on afiro) through the port's `highs`: it ended with exit code 101, "internal error: index out of bounds: the len is 27 but the index is 27", where the documented behaviour is exit code 4 with the note. The port makes the H52 note and then goes on into `unapply_scale`, which reads the primal's 27 row scale factors for the dual LP's 32 rows; the original reads out of range there. The API gate never showed this, because it rejects an operation as soon as a note is made. The fix is in `highs-cli/src/main.rs`: a panic after a note is the note's case (exit code 4, the note on standard error), since from the note on the original's run is not defined. The H52 command line is now an edge of `highs_cli_mutant_edges_match` (the port's output must be a prefix of the reference's, and the exit code 4), and P8-M771 removes the new branch and is killed by it.
+
+**8f is closed.**
+
+## Phase 8: sign-off
+
+9 December 2026. All six stages are ported, gated and mutation-checked.
+
+**Closing runs by the main session, on the final tree, in both widths (int32 and `highsint64`):**
+
+| Run | Result |
+|---|---|
+| The whole gate (Phases 1 to 8, all 11 test binaries) at 1× | 131 tests pass |
+| Phase 8 (`phase8`) at 10× | 27 tests pass (run before the two last edge tests were merged; those are of fixed size and are in the 1× run) |
+| The command-line gate (`phase8_cli`) at 10× | 4 tests pass |
+| The four program gates at 50×: 7,500 object programs and 15,000 each of the run, change and analysis programs | pass |
+
+The 50× runs were worth their time again. They found four things that 10× had not shown: the uninitialised `multi_chooseAgain` of PAMI on a hot start (H47), the dual simplex that never ends on a NaN cost (H48), the lost vector capacity of a cloned "moved" LP (a port bug, fixed), and the timer reports of the analysis level in the IIS and relaxation solves (a gap in the gate's domain, fixed).
+
+**Mutants of Phase 8:** 738 (P8-M1 to P8-M771, with gaps between the stages' ranges).
+
+| Stage | Mutants | Killed | Equivalent | Unreached |
+|---|---:|---:|---:|---:|
+| 8a | 89 | 85 | 3 | 1 |
+| 8b | 154 | 144 | 9 | 1 |
+| 8c | 150 | 139 | 4 | 7 |
+| 8d | 128 | 115 | 11 | 2 |
+| 8e | 171 | 160 | 4 | 7 |
+| 8f | 46 | 42 | 1 | 3 |
+| **Phase 8** | **738** | **685** | **32** | **21** |
+
+- Every equivalent mutant has its argument in a comment above its entry in `tools/mutants.py`; every unreached one names the state it needs (mostly a solver of a later phase).
+- Each stage's mutants had their final run in the tree of that stage. There was no closing rerun of all 738 on the final tree: it would take about 15 hours on this machine (two cores). Instead, a script checked that every pattern of the 1,509 entries of `tools/mutants.py` still occurs exactly once in the final sources. **Six had gone stale** and were repaired and rerun by the main session:
+  - P5-M24 (the pattern was the `clone` that the true move of stage 8d replaced);
+  - P8-M125, M135 and M153 (later stages added the same lines elsewhere in `highs.rs`; the patterns are longer now);
+  - P8-M253 and M254 (they removed the stubs of `writeIisModel` and `multiobjectiveSolve`, which stage 8e replaced by the real calls; they now remove the calls).
+- A full rerun of all mutants on the final tree remains a possible check for a quiet night.
+
+**Port bugs that Phase 8 found in earlier phases or in itself:** six in Phases 3 to 5 (stage 8b), the cloned move (8d), and the command-line exit code after a note (8f). **Upstream findings:** H50 to H72, with reproducers through the public interface for H52, H53, H57, H61, H65, H67, H68 and H69, and for the NaN case of H48. The drafts are in `docs/upstream/`; none is filed.
+
+**Stubs that remain** (each a `cxx::ub::not_ported`, a rejection in the gates and exit code 3 in the program): presolve, postsolve and ICrash (Phase 9), IPX and crossover (10), the MIP solver (11), QP (12), PDLP (13), HiPO (14), more than one thread, the C callback and CLI11's full parsing (15).
+
+**Next:** Phase 9 (presolve). After it the Phase 8 gates run again with `presolve = on`.
+

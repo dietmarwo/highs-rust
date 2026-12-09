@@ -1238,3 +1238,35 @@ fn highs_cli_default_threads_documented() {
     eprintln!("    lines removed (scheduler line, and the port's \"Set option threads to 1\"): {removed_total}");
     t.report("highs CLI default threads (reference) against threads = 1 (port)");
 }
+
+/// The port's exit code of the last edge that left the ported domain with
+/// a reason starting with `reason` (from the tally of such processes).
+fn outside_exit(t: &Tally, reason: &str) -> Option<i32> {
+    t.outside.keys().find_map(|k| {
+        let rest = k.strip_prefix("exit ")?;
+        let (code, why) = rest.split_once(": ")?;
+        why.starts_with(reason).then(|| code.parse().unwrap())
+    })
+}
+
+/// The mutation check of 8f (`tools/mutants.py`, P8-M525 on): what the
+/// port does where it leaves the ported domain, which the edges above
+/// allow without checking how.
+#[test]
+fn highs_cli_mutant_edges_match() {
+    let mut t = Tally::default();
+    // P8-M537: a command line that the CLI11 port does not take ends with
+    // exit code 2 and its reason on standard error.
+    edge(&mut t, "not ported: --help", &[], outside(&["CLI11:"]), &["--help"]);
+    assert_eq!(outside_exit(&t, "not ported yet: CLI11: --help"), Some(2), "{:?}", t.outside);
+    // H52, found by the mutation check: with these options the original
+    // moves the dual LP back as the user's LP and unscales it with the
+    // primal's scale factors, read out of range. The port notes that and
+    // then stops in a panic at the first such read; that is exit code 4
+    // with the note, not an internal error (it was 101 until this edge).
+    let h52 = "simplex_dualize_strategy = 1\nsimplex_unscaled_solution_strategy = 2\npresolve = off\nsolver = simplex\nthreads = 1\ntimeless_log = on\n";
+    let allow = Allow { outside: vec!["H52"], reference_hazard: Some("H52"), ..Allow::default() };
+    edge(&mut t, "H52: dualize with the direct unscaled strategy", &[("o.set", h52.as_bytes())], allow, &["--options_file", "o.set", &inst("afiro.mps")]);
+    assert_eq!(outside_exit(&t, "outside the ported domain: H52"), Some(4), "{:?}", t.outside);
+    t.report("highs CLI mutant edges");
+}

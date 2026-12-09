@@ -22,6 +22,8 @@ mod harness;
 mod highs_object;
 #[path = "phase8_mods/highs_object_mutant_edges.rs"] mod highs_object_mutant_edges;
 #[path = "phase8_mods/highs_run_mutant_edges.rs"] mod highs_run_mutant_edges;
+#[path = "phase8_mods/highs_changes_mutant_edges.rs"] mod highs_changes_mutant_edges;
+#[path = "phase8_mods/highs_analysis_mutant_edges.rs"] mod highs_analysis_mutant_edges;
 
 use harness::{n, scale};
 use highs_oracle::dump::{first_diff, Dump};

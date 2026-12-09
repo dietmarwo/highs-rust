@@ -7,10 +7,10 @@ An exact, layer-by-layer Rust port of the [HiGHS](https://github.com/ERGO-Code/H
 - [LOG-phase5.md](LOG-phase5.md): work log for Phase 5
 - [LOG-phase6.md](LOG-phase6.md): work log for Phase 6
 - [LOG-phase7.md](LOG-phase7.md): work log for Phase 7
-- [LOG-phase8.md](LOG-phase8.md): work log for Phase 8 (in progress)
+- [LOG-phase8.md](LOG-phase8.md): work log for Phase 8
 - [LOG.md](LOG.md): what was done, with results
 
-**Status:** Phases 1–7 of 15 are done; Phase 8 (the LP driver) is in progress.
+**Status:** Phases 1–8 of 15 are done. The port solves LPs with the simplex solver through the `Highs` class and the `highs` program; presolve is next.
 
 - **Phases 1–4:** the scalar kernels, every container and sort, options and logging, and all of HiGHS's file I/O. That covers both MPS readers, the LP reader, both writers, the reader dispatch, matrix pictures and compressed input (cargo feature `zlib`).
 - **Phase 5:** the data model and the LP and model utilities.
@@ -29,7 +29,13 @@ An exact, layer-by-layer Rust port of the [HiGHS](https://github.com/ERGO-Code/H
   - The primal simplex, with Dantzig, Devex and steepest edge pricing.
   - `solveLpSimplex` on a solver object: scaling, dualize, the unscaled-solution strategies, alien bases and ranging.
   - Every solve is compared with the reference at each iteration.
-- **Phase 8 (in progress):** `solveLp` with the solver selection (its fitted models included), unconstrained LPs and a serial `highs::parallel` are ported and gated; the `Highs` class follows. Calls into presolve, the interior point solvers, PDLP, MIP and QP are stubs until their phases.
+- **Phase 8:** the LP driver.
+  - `solveLp` with the solver selection (its fitted models included), unconstrained LPs and a serial `highs::parallel`.
+  - The `Highs` class: options, info, models in every form, names, model, basis and solution files, `run` for an LP, the simplex and logging callbacks.
+  - The model-change API: add, delete, change, scale and get for columns, rows and coefficients, with re-solves from the modified basis.
+  - The basis and analysis API: basis inverse rows and columns, basis solves, reduced rows and columns, the condition number, rays, ranging, the standard form and fixed LPs, IIS, feasibility relaxation, ill-conditioning and multi-objective optimisation.
+  - The `highs` command-line program (crate `highs-cli`), with a small parser in place of CLI11.
+  - Calls into presolve, the interior point solvers, PDLP, MIP and QP are stubs until their phases: the gates run with `presolve = off` and `threads = 1`.
 
 All of it is gated against the reference library; see the work logs above. Upstream bug reports found on the way are drafted in `docs/upstream/`.
 

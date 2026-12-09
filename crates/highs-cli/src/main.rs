@@ -15,7 +15,9 @@
 //!   the run printed until then;
 //! - **4**: the run reached behaviour that is undefined in the original (a
 //!   `cxx::ub` note or an endless loop the port stops): "outside the
-//!   ported domain: <what>", one line per kind, after the run's output;
+//!   ported domain: <what>", one line per kind, after the run's output.
+//!   A panic after such a note is the same case: the port stops where the
+//!   original reads or writes out of range;
 //! - **101**: any other panic of the port (a bug): "internal error: ...".
 
 mod cli11;
@@ -251,6 +253,22 @@ fn main() {
             }
             if let Some(what) = text.strip_prefix("the original does not end: ") {
                 eprintln!("outside the ported domain: the original does not end: {what}");
+                finish(4)
+            }
+            // A note of undefined behaviour in the original, and then a panic:
+            // from the note on the original's run is not defined, and the port
+            // stops where the original reads or writes out of range (H52: the
+            // dual LP is unscaled with the primal's scale factors). That is
+            // outside the ported domain, as it is in the gate of the API.
+            let notes = ub::collected_outside_capture();
+            if !notes.is_empty() {
+                let mut seen: Vec<&str> = Vec::new();
+                for n in notes {
+                    if !seen.contains(&n) {
+                        seen.push(n);
+                        eprintln!("outside the ported domain: {n}");
+                    }
+                }
                 finish(4)
             }
             eprintln!("internal error: {text} at {location}");
