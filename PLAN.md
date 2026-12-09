@@ -1,13 +1,14 @@
 # highs-rust: plan for an exact, layer-by-layer Rust port of HiGHS
 
-7 December 2026 · Upstream: HiGHS v1.16.1, commit `ae2dc9ee98` (2 Dec 2026), pinned in `upstream.lock`
+7 December 2026, updated 9 December 2026 · Upstream: HiGHS v1.16.1, commit `ae2dc9ee98` (2 Dec 2026), pinned in `upstream.lock`
 
 ## Summary
 
 - **Goal.** A pure-Rust HiGHS that, given the same model and options, takes the same decisions and returns the same numbers as the C++ original: same pivots, same branch-and-bound nodes, same objective bits, same log text apart from times.
 - **Method.** Port one layer at a time, bottom up. A layer is accepted only when differential tests against the compiled C++ show identical behaviour. Later layers therefore never have to debug earlier ones.
 - **Size.** About 222,000 lines of C++ (HiGHS plus the third-party code it compiles in, without CUDA and test code), in 15 phases. The largest phases are MIP (34k lines), HiPO (27k), IPX (23k), the `Highs` driver (21k) and simplex (20k).
-- **Phases 1–6 are done** (see LOG.md, LOG-phases-2-4.md, LOG-phase5.md and LOG-phase6.md). Phase 1 built the test oracle, both reference builds and the scalar kernels; Phases 2–6 added the containers, the data model, options and logging, all file I/O, the LP and model utilities, and the basis factorisation. Every layer is gated in both integer widths, with a mutation check (§6, §6a).
+- **Phases 1–8 are done** (see LOG.md and LOG-phases-2-4.md to LOG-phase8.md). Phase 1 built the test oracle, both reference builds and the scalar kernels; Phases 2–6 added the containers, the data model, options and logging, all file I/O, the LP and model utilities, and the basis factorisation; Phase 7 the simplex solver; Phase 8 the LP driver (the `Highs` class and the `highs` program). Every layer is gated in both integer widths, with a mutation check (§6, §6a, §6b).
+- **What is left, and in which order:** [docs/completion-plan.md](docs/completion-plan.md). **How to use the port, and from LP-IP-craft:** [docs/implementation-context.md](docs/implementation-context.md) and [docs/lp-ip-craft-plan.md](docs/lp-ip-craft-plan.md).
 
 ## 1. What "exact" means
 
@@ -101,12 +102,12 @@ The cycle comes from headers that bundle data with algorithms: for example, `Hig
 | 14 | HiPO and its dependencies: AMD, METIS, RCM, QDLDL, the BLAS routines HiPO calls | 27.3k | Iteration trace. BLAS results must follow the reference BLAS summation order, so the used routines are ported, not linked. |
 | 15 | Threads and interfaces: work-stealing executor, C API (ABI-compatible `cdylib`), Python bindings, CLI option parsing (CLI11's behaviour, not its code) | 16.2k | Upstream `check/` suite passes against the Rust `cdylib`; results equal across thread counts wherever the reference's are |
 
-**Order.** Phases 1–8 are sequential. After Phase 8, four tracks can run in parallel:
+**Order.** Phases 1–8 were sequential. The plan of 7 December then had four parallel tracks (9 → 11, 10, 12, 13). Two dependencies found since change that (9 December, details in [docs/completion-plan.md](docs/completion-plan.md)):
 
-- 9 → 11 (presolve, then MIP)
-- 10 (IPX)
-- 12 (QP)
-- 13 (PDLP)
+- The MIP root computes an analytic centre with IPX (`HighsMipSolverData::startAnalyticCenterComputation`), so IPX without crossover (10a, 10b) comes before the MIP root.
+- The MIP rules of presolve (probing, cliques, enumeration, variable-bound aggregation) need the MIP's domain, clique table and implications, so Phase 9 splits into an LP part (9a) and a MIP part (9b) after the MIP data structures (11a).
+
+The critical path is 9a → 10a, 10b and 11a (in any order) → 9b → 11b → 11c → 11d → 11e. Crossover (10c), ICrash (9c), QP (12) and PDLP (13) are off that path.
 
 Phase 14 is optional (see §9) and Phase 15 closes the project. Line counts come from `tools/phase_buckets.py` (`docs/inventory/phase_lines.txt`). ✅ = gate met; ◐ = partly done, with the rest listed in the log.
 

@@ -3,6 +3,9 @@
 An exact, layer-by-layer Rust port of the [HiGHS](https://github.com/ERGO-Code/HiGHS) optimization suite, pinned to HiGHS v1.16.1. Each layer is accepted only when differential tests against the compiled C++ original show identical behaviour.
 
 - [PLAN.md](PLAN.md): goal, rules, verification method, the 15 phases, the hazard register and the LP-IP-craft API rules (§10)
+- [docs/completion-plan.md](docs/completion-plan.md): the plan for Phases 9–15, with the order after Phase 8
+- [docs/implementation-context.md](docs/implementation-context.md): what the port contains, its public API, where it stops, a first speed measurement, and how to embed it
+- [docs/lp-ip-craft-plan.md](docs/lp-ip-craft-plan.md): how LP-IP-craft takes the port up, step by step
 - [LOG-phases-2-4.md](LOG-phases-2-4.md): work log for Phases 2–4
 - [LOG-phase5.md](LOG-phase5.md): work log for Phase 5
 - [LOG-phase6.md](LOG-phase6.md): work log for Phase 6
