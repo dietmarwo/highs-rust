@@ -13,6 +13,7 @@
 //! `highs-oracle` crate; see PLAN.md and LOG.md in the repository root.
 
 pub mod cxx;
+pub mod embed;
 pub mod ext;
 pub mod highs;
 pub mod highs_external_api;

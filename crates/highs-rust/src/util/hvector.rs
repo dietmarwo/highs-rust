@@ -242,13 +242,90 @@ impl<R: Real> HVectorBase<R> {
         if self.count >= 0 && self.count as f64 <= self.size as f64 * 0.1 {
             return;
         }
-        self.count = 0;
-        for i in 0..self.size {
-            if self.array[i as usize].to_f64() != 0.0 {
-                self.index[self.count as usize] = i;
-                self.count += 1;
+        let values = &self.array[..self.size.max(0) as usize];
+        let mut blocks = values.chunks_exact(64);
+        let mut count = 0;
+        for (block, values) in blocks.by_ref().enumerate() {
+            let base = block * 64;
+            let mut mask = u64::from(values[0].to_f64() != 0.0)
+                | u64::from(values[1].to_f64() != 0.0) << 1
+                | u64::from(values[2].to_f64() != 0.0) << 2
+                | u64::from(values[3].to_f64() != 0.0) << 3
+                | u64::from(values[4].to_f64() != 0.0) << 4
+                | u64::from(values[5].to_f64() != 0.0) << 5
+                | u64::from(values[6].to_f64() != 0.0) << 6
+                | u64::from(values[7].to_f64() != 0.0) << 7
+                | u64::from(values[8].to_f64() != 0.0) << 8
+                | u64::from(values[9].to_f64() != 0.0) << 9
+                | u64::from(values[10].to_f64() != 0.0) << 10
+                | u64::from(values[11].to_f64() != 0.0) << 11
+                | u64::from(values[12].to_f64() != 0.0) << 12
+                | u64::from(values[13].to_f64() != 0.0) << 13
+                | u64::from(values[14].to_f64() != 0.0) << 14
+                | u64::from(values[15].to_f64() != 0.0) << 15
+                | u64::from(values[16].to_f64() != 0.0) << 16
+                | u64::from(values[17].to_f64() != 0.0) << 17
+                | u64::from(values[18].to_f64() != 0.0) << 18
+                | u64::from(values[19].to_f64() != 0.0) << 19
+                | u64::from(values[20].to_f64() != 0.0) << 20
+                | u64::from(values[21].to_f64() != 0.0) << 21
+                | u64::from(values[22].to_f64() != 0.0) << 22
+                | u64::from(values[23].to_f64() != 0.0) << 23
+                | u64::from(values[24].to_f64() != 0.0) << 24
+                | u64::from(values[25].to_f64() != 0.0) << 25
+                | u64::from(values[26].to_f64() != 0.0) << 26
+                | u64::from(values[27].to_f64() != 0.0) << 27
+                | u64::from(values[28].to_f64() != 0.0) << 28
+                | u64::from(values[29].to_f64() != 0.0) << 29
+                | u64::from(values[30].to_f64() != 0.0) << 30
+                | u64::from(values[31].to_f64() != 0.0) << 31
+                | u64::from(values[32].to_f64() != 0.0) << 32
+                | u64::from(values[33].to_f64() != 0.0) << 33
+                | u64::from(values[34].to_f64() != 0.0) << 34
+                | u64::from(values[35].to_f64() != 0.0) << 35
+                | u64::from(values[36].to_f64() != 0.0) << 36
+                | u64::from(values[37].to_f64() != 0.0) << 37
+                | u64::from(values[38].to_f64() != 0.0) << 38
+                | u64::from(values[39].to_f64() != 0.0) << 39
+                | u64::from(values[40].to_f64() != 0.0) << 40
+                | u64::from(values[41].to_f64() != 0.0) << 41
+                | u64::from(values[42].to_f64() != 0.0) << 42
+                | u64::from(values[43].to_f64() != 0.0) << 43
+                | u64::from(values[44].to_f64() != 0.0) << 44
+                | u64::from(values[45].to_f64() != 0.0) << 45
+                | u64::from(values[46].to_f64() != 0.0) << 46
+                | u64::from(values[47].to_f64() != 0.0) << 47
+                | u64::from(values[48].to_f64() != 0.0) << 48
+                | u64::from(values[49].to_f64() != 0.0) << 49
+                | u64::from(values[50].to_f64() != 0.0) << 50
+                | u64::from(values[51].to_f64() != 0.0) << 51
+                | u64::from(values[52].to_f64() != 0.0) << 52
+                | u64::from(values[53].to_f64() != 0.0) << 53
+                | u64::from(values[54].to_f64() != 0.0) << 54
+                | u64::from(values[55].to_f64() != 0.0) << 55
+                | u64::from(values[56].to_f64() != 0.0) << 56
+                | u64::from(values[57].to_f64() != 0.0) << 57
+                | u64::from(values[58].to_f64() != 0.0) << 58
+                | u64::from(values[59].to_f64() != 0.0) << 59
+                | u64::from(values[60].to_f64() != 0.0) << 60
+                | u64::from(values[61].to_f64() != 0.0) << 61
+                | u64::from(values[62].to_f64() != 0.0) << 62
+                | u64::from(values[63].to_f64() != 0.0) << 63;
+            while mask != 0 {
+                self.index[count] = (base + mask.trailing_zeros() as usize) as HighsInt;
+                count += 1;
+                mask &= mask - 1;
             }
         }
+        let start = (values.len() / 64) * 64;
+        let tail = blocks.remainder();
+        for (offset, value) in tail.iter().enumerate() {
+            if value.to_f64() != 0.0 {
+                self.index[count] = (start + offset) as HighsInt;
+                count += 1;
+            }
+        }
+        self.count = count as HighsInt;
     }
 
     /// `copy(from)` from a vector of either real type.

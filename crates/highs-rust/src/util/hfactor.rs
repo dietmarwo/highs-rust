@@ -1792,23 +1792,20 @@ impl HFactor {
         if sparse_solve {
             ft.start(FACTOR_BTRAN_LOWER_SPS, clock);
             let mut rhs_count: HighsInt = 0;
-            let mut i = self.num_row - 1;
-            while i >= 0 {
-                let pivot_row = self.l_pivot_index[u(i)];
+            for (i, &pivot_row) in self.l_pivot_index[..u(self.num_row)].iter().enumerate().rev() {
                 let pivot_multiplier = rhs.array[u(pivot_row)];
                 if pivot_multiplier.abs() > K_HIGHS_TINY {
                     rhs.index[u(rhs_count)] = pivot_row;
                     rhs_count += 1;
                     rhs.array[u(pivot_row)] = pivot_multiplier;
-                    let start = self.lr_start[u(i)];
-                    let end = self.lr_start[u(i + 1)];
+                    let start = self.lr_start[i];
+                    let end = self.lr_start[i + 1];
                     for k in start..end {
                         rhs.array[u(self.lr_index[u(k)])] -= pivot_multiplier * self.lr_value[u(k)];
                     }
                 } else {
                     rhs.array[u(pivot_row)] = 0.0;
                 }
-                i -= 1;
             }
             rhs.count = rhs_count;
             ft.stop(FACTOR_BTRAN_LOWER_SPS, clock);
@@ -1967,8 +1964,10 @@ impl HFactor {
                     if i_logic >= self.num_row {
                         rhs_synthetic_tick += (end - start) as f64;
                     }
-                    for k in start..end {
-                        rhs.array[u(self.ur_index[u(k)])] -= pivot_multiplier * self.ur_value[u(k)];
+                    let indices = &self.ur_index[u(start)..u(end)];
+                    let values = &self.ur_value[u(start)..u(end)];
+                    for (&row, &coefficient) in indices.iter().zip(values) {
+                        rhs.array[u(row)] -= pivot_multiplier * coefficient;
                     }
                 } else {
                     rhs.array[u(pivot_row)] = 0.0;

@@ -67,13 +67,13 @@ The `presolve/` directory has 27 source files. `HPresolve.cpp` alone has 5,166 l
 
 | Stage | Content | About | Gate | Needs |
 |---|---|---:|---|---|
-| **9a** | `HighsHashTree` (moved here from Phase 2, 1.5k). `HighsPostsolveStack` (3.1k). `HPresolve` for an LP (`mipsolver == nullptr`): the driver, initial sweep, singletons, doubleton equations, dominated columns, dual fixing, parallel rows and columns, Fourier–Motzkin, dependent equations, sparsify, aggregator, zero-cost singletons, column stuffing, the analysis log. `PresolveComponent`. The presolve and postsolve stubs in `Highs` (inside `run`, and the public `presolve()` and `postsolve()`), `getPresolvedLp`, `writePresolvedModel`. | 11k | The same sequence of reductions (rule and index); the reduced LP bitwise; postsolved solution and basis bitwise; `presolve_rule_off` for every rule; then **the Phase 8 gates again with `presolve = choose` and `on`**, and the CLI gate with default presolve. | — |
-| **9b** | The MIP side of `HPresolve`: probing, clique-table presolve, enumeration, variable-bound aggregation, implied integers, strengthening, the 81 MIP branches of the driver. | 5k | Reduction sequence and reduced MIP bitwise on the MIPs of `check/instances` (34 of its 93 MPS files have integer markers) and on the MIPLIB panel. | 11a |
+| **9a** | `HighsPostsolveStack` (3.1k). `HPresolve` for an LP (`mipsolver == nullptr`): the driver, initial sweep, singletons, doubleton equations, dominated columns, dual fixing, parallel rows and columns, dependent equations, sparsify, aggregator, zero-cost singletons, column stuffing, the analysis log. `PresolveComponent`. The presolve and postsolve stubs in `Highs` (inside `run`, and the public `presolve()` and `postsolve()`), `getPresolvedLp`, `writePresolvedModel`. | 9k | The same sequence of reductions (rule and index); the reduced LP bitwise; postsolved solution and basis bitwise; `presolve_rule_off` for every rule; then **the Phase 8 gates again with `presolve = choose` and `on`**, and the CLI gate with default presolve. | — |
+| **9b** | The MIP side of `HPresolve`: `HighsHashTree`, probing, clique-table presolve, enumeration, variable-bound aggregation, Fourier–Motzkin, implied integers, strengthening, and the MIP branches of the driver. | 7k | Reduction sequence and reduced MIP bitwise on the MIPs of `check/instances` (34 of its 93 MPS files have integer markers) and on the MIPLIB panel. | 11a |
 | **9c** | `ICrash`, `ICrashX`, `ICrashUtil` (1.1k). Only reached with the `icrash` options. | 1k | Iteration trace of ICrash; the crash basis bitwise. | 9a |
 
 Hazards to expect:
 
-- **Hash iteration order.** `HighsHashTree` and the hash tables decide the order in which presolve visits rows and columns. The port's hash functions are already bit-exact (Phases 1 and 2); the tree's iteration order has to be gated on its own before any rule is compared.
+- **Iteration order.** Gate the order of the LP's matrix visits and hash-table entries before comparing reductions. At the pinned revision `HPresolve::presolve` enables Fourier–Motzkin only when there is a MIP solver. The `HighsHashTree` call sites are in MIP probing and variable-bound aggregation. Stage 9b must separately gate tree iteration order.
 - **Presolve reads the clock** for its time limit and for the "reductions per second" decisions. Use the gate's time-limit domain (infinity, 0, 1e-300) and list every clock read in the brief.
 - **Postsolve of a basis** is where upstream has had most of its presolve bugs; the gate has to compare the basis, not only the point.
 - After 9a, **the unreached Phase 8 mutants that name presolve** are rerun.
@@ -148,9 +148,9 @@ Open decision from 7 December: in scope or not. Nothing in LP-IP-craft's route n
 
 | Step | Stages | C++ lines | Delivers |
 |---|---|---:|---|
-| S1 | 9a | 11k | LP presolve and postsolve; default options work for LPs |
+| S1 | 9a | 9k | LP presolve and postsolve; default options work for LPs |
 | S2 | 10a, 10b | 19k | IPX without crossover; `solver = ipm` with `run_crossover = off` |
-| S3 | 11a, 9b | 17k | MIP data structures; MIP presolve |
+| S3 | 11a, 9b | 19k | MIP data structures; MIP presolve |
 | S4 | 11b, 11c | 14k | The MIP root |
 | S5 | 11d, 11e | 8k | The MIP solver end to end |
 | S6 | 10c, 9c | 5k | Crossover, ICrash |
@@ -171,6 +171,13 @@ Open decision from 7 December: in scope or not. Nothing in LP-IP-craft's route n
 | X6 | **Upstream reports.** Decide which of H23 to H72 to file. The ones with a public reproducer: H52, H53, H57, H61, H65, H67, H68, H69, H48 (NaN). | They are found, verified and drafted; value decays as upstream moves. | Dietmar's decision. |
 | X7 | **Upstream updates.** Stay on v1.16.1 until S5 is done. Then apply the upstream diff per file and rerun the gates. | A moving pin during presolve and MIP would double the work. | — |
 | X8 | **Keep `PLAN.md` current** in the repository (it is the authoritative plan now) and write a `LOG-phase9.md` and so on per phase. | The project docs are copies. | — |
+
+**Status of these items (9 December, evening).**
+
+- **X1 (CI):** done. `.github/workflows/ci.yml` builds the library and the CLI, and runs the gate at 1× in both widths against a reference built from the pin (10× on the nightly schedule).
+- **X3 (embedding helper):** done. `highs_rust::embed::guarded` classifies a call as not ported, endless, undefined in the original, or an unexpected panic; the `highs` program uses it.
+- **X4 (speed):** first round done. A campaign of 60 kernel trials kept two (a 64-entry re-index scan, and the lower BTRAN loop as a reversed iterator) on top of an earlier change to the upper BTRAN rows ([docs/performance/kernel-campaign-60-log.md](performance/kernel-campaign-60-log.md)). Its three-way panel puts the port at a median of 1.034 times C++ for the dual simplex and 1.083 for the primal. Upper FTRAN is the largest remaining cost.
+- **X5 (full mutant rerun):** still open. The mutants in the functions the campaign changed were rerun; four patterns the change had made stale were repaired and five mutants were added for the new code.
 
 ## 7. Risks
 
@@ -196,4 +203,4 @@ Open decision from 7 December: in scope or not. Nothing in LP-IP-craft's route n
 
 1. Decide section 8, items 1, 3 and 4.
 2. X1 (CI) and X3 (embedding helper): small, and both remove risk for everything after.
-3. Stage 9a. First step: from `tools/include_graph.py` and the call graph, fix the list of `HPresolve` functions that run with `mipsolver == nullptr`, the hash-tree operations they use, and every clock read. Then the brief, the port, the gate (reduction trace, reduced LP, postsolve), 10×, 50×, the mutation check, and the Phase 8 gates with presolve on.
+3. Stage 9a. First step: from `tools/include_graph.py` and the call graph, fix the list of `HPresolve` functions that run with `mipsolver == nullptr`, the order of LP matrix visits and hash-table entries, and every clock read. Then the brief, the port, the gate (reduction trace, reduced LP, postsolve), 10×, 50×, the mutation check, and the Phase 8 gates with presolve on.

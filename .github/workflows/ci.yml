@@ -1,0 +1,66 @@
+name: HiGHS Rust checks
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '40 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  library:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --locked -p highs-rust -p highs-cli
+      - run: cargo test --locked -p highs-rust -p highs-cli
+      - run: cargo doc --locked --no-deps -p highs-rust -p highs-cli
+
+  oracle:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [int32, int64]
+    env:
+      CMAKE_GENERATOR: Ninja
+      # The C++ clock oracle redirects process stdout during a test.
+      RUST_TEST_THREADS: '1'
+      HIGHS_ORACLE_SCALE: ${{ github.event_name == 'schedule' && '10' || '1' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Fetch and verify the C++ reference
+        run: |
+          pin=$(sed -n 's/^commit = "\(.*\)"$/\1/p' upstream.lock)
+          tag=$(sed -n 's/^tag = "\(.*\)"$/\1/p' upstream.lock)
+          git clone --depth 1 --branch "$tag" https://github.com/ERGO-Code/HiGHS upstream/HiGHS
+          test "$(git -C upstream/HiGHS rev-parse HEAD)" = "$pin"
+      - uses: actions/cache@v5
+        id: reference
+        with:
+          path: reference/install-${{ matrix.width }}
+          key: highs-${{ runner.os }}-${{ runner.arch }}-${{ matrix.width }}-${{ hashFiles('upstream.lock', 'tools/build_reference.sh') }}
+      - name: Build or configure the C++ reference
+        env:
+          WIDTH: ${{ matrix.width }}
+          CACHED: ${{ steps.reference.outputs.cache-hit }}
+        run: |
+          if [ "$CACHED" = true ]; then
+            tools/build_reference.sh "$WIDTH" configure-only
+          else
+            tools/build_reference.sh "$WIDTH"
+          fi
+      - name: Run differential gates
+        env:
+          WIDTH: ${{ matrix.width }}
+        run: |
+          if [ "$WIDTH" = int64 ]; then
+            cargo test --locked -p highs-oracle --features highsint64
+          else
+            cargo test --locked -p highs-oracle
+          fi
