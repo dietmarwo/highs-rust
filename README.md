@@ -14,7 +14,7 @@ An exact, layer-by-layer Rust port of the [HiGHS](https://github.com/ERGO-Code/H
 - [LOG-phase8.md](LOG-phase8.md): work log for Phase 8
 - [LOG.md](LOG.md): what was done, with results
 
-**Status:** Phases 1–8 of 15 are done. The port solves LPs with simplex through the `Highs` class and the `highs` program. Phase 9 is in progress.
+**Status:** Phases 1–8 of 15 are done. The port solves LPs with simplex through the `Highs` class and the `highs` program. Phases 9, 10 and 11 are in progress.
 
 - **Phases 1–4:** the scalar kernels, every container and sort, options and logging, and all of HiGHS's file I/O. That covers both MPS readers, the LP reader, both writers, the reader dispatch, matrix pictures and compressed input (cargo feature `zlib`).
 - **Phase 5:** the data model and the LP and model utilities.
@@ -54,6 +54,20 @@ An exact, layer-by-layer Rust port of the [HiGHS](https://github.com/ERGO-Code/H
   port (rule R1): it rebuilds the LP rules in segments and keeps the
   postsolve stack as a Rust list of reductions. Its results are gated
   bitwise; see the completion plan.
+  MIP presolve (9b) has its first prefix: the initial scans for integer
+  domains, redundant and singleton rows, fixed and empty columns, and
+  activity-based fixing. A MIP these scans reduce to empty is solved
+  without the MIP solver, with output off only (the MIP report is not
+  ported). Any other MIP still reports "not ported".
+- **Phase 10:** 10a is done: BasicLU (factorization, solves, updates,
+  the object interface) and IPX's BasicLU wrapper and sparse-matrix
+  routines, gated by paired runs against the pinned C code. IPX (10b)
+  comes next.
+- **Phase 11:** 11a has started: parts of the domain (row activities,
+  propagation, rollback), the clique table, implications, the conflict
+  pool, pseudocosts, the GF(k) solver, the dynamic row matrix and
+  `HighsHashTree`, gated by component programs. None of it is wired
+  into a MIP solve yet.
 
 All of it is gated against the reference library; see the work logs above. Upstream bug reports found on the way are drafted in `docs/upstream/`.
 

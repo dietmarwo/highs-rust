@@ -59,6 +59,8 @@ pub(crate) struct NodeReoptStats {
     pub prepared_snapshots: u64,
     pub factor_checks: u64,
     pub factor_checks_reused: u64,
+    pub optimal_checks: u64,
+    pub clean_kkt_checks: u64,
 }
 
 #[derive(Clone)]
@@ -99,6 +101,7 @@ fn matches(basis: &SimplexBasis, requested: &HighsBasis) -> bool {
 impl HEkk {
     pub(crate) fn clear_node_bases(&mut self) {
         self.node_bases.clear();
+        self.node_scaled_coefficients.clear();
         self.keep_parent_basis = false;
     }
 

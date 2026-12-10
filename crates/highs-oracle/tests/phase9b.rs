@@ -1,0 +1,556 @@
+//! Comparison of the hash tree operations used by MIP presolve.
+
+use highs_oracle::ffi::oracle_highsint_bytes;
+use highs_rust::util::highs_hash::{CxxPair, HighsHashable};
+use highs_rust::util::highs_hash_tree::HighsHashTree;
+use highs_rust::util::highs_int::HighsInt;
+use highs_rust::util::highs_random::HighsRandom;
+
+#[repr(C)]
+struct Operation {
+    kind: HighsInt,
+    which: HighsInt,
+    first: HighsInt,
+    second: HighsInt,
+    value: HighsInt,
+}
+
+extern "C" {
+    fn phase9b_hash_tree(
+        ops: *const Operation,
+        len: usize,
+        pair_keys: bool,
+        out: *mut u64,
+        capacity: usize,
+    ) -> usize;
+}
+
+fn compare<K: HighsHashable + Eq + Clone>(
+    pair_keys: bool,
+    make_key: impl Fn(&Operation) -> K,
+    dump_key: impl Fn(&K, &mut Vec<u64>),
+) {
+    assert_eq!(
+        unsafe { oracle_highsint_bytes() } as usize,
+        std::mem::size_of::<HighsInt>()
+    );
+    let scale = std::env::var("HIGHS_ORACLE_SCALE")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(1);
+    let mut random = HighsRandom::new(0x8910);
+    for trial in 0..6 * scale {
+        let mut order: Vec<_> = (0..116).collect();
+        random.shuffle(&mut order);
+        let mut ops = Vec::new();
+        let make_op = |kind, which, first, value| Operation {
+            kind,
+            which,
+            first: first - 50,
+            second: (first * 11) % 17,
+            value,
+        };
+        // Build both trees across all four size classes and the branch split.
+        for &i in &order {
+            ops.push(make_op(0, 0, i, 10 * i + 1));
+            if (trial % 4 == 1 && i % 2 == 0) || (trial % 4 != 1 && i % 3 == 0) {
+                ops.push(make_op(0, 1, i, 10 * i + 2));
+            }
+        }
+        // Shrink in a different order with duplicate insertions and updates.
+        random.shuffle(&mut order);
+        for &i in &order {
+            if i % 2 == 0 {
+                ops.push(make_op(2, 0, i, 10 * i + 3));
+            }
+            ops.push(make_op(3, 1, i, 1 - i));
+            ops.push(make_op(1, 0, i, 0));
+        }
+        ops.push(make_op(5, 0, 17, 0));
+        ops.push(make_op(4, 1, 17, 0));
+
+        let mut trees = [
+            HighsHashTree::<K, HighsInt>::default(),
+            HighsHashTree::default(),
+        ];
+        let mut rust = Vec::new();
+        let mut offsets = Vec::new();
+        for op in &ops {
+            let [t0, t1] = &mut trees;
+            let (tree, other) = if op.which == 0 { (t0, t1) } else { (t1, t0) };
+            let key = make_key(op);
+            offsets.push(rust.len());
+            match op.kind {
+                0 => rust.push(u64::from(tree.insert(key.clone(), op.value))),
+                1 => tree.erase(&key),
+                2 => {
+                    let (p, added) = tree.insert_or_get(key.clone(), op.value);
+                    rust.push(u64::from(added));
+                    if !added {
+                        *p = op.value;
+                    }
+                }
+                3 => {
+                    let p = tree.find_mut(&key);
+                    rust.push(u64::from(p.is_some()));
+                    if let Some(p) = p {
+                        *p = op.value;
+                    }
+                }
+                4 => tree.clear(),
+                5 => tree.clone_from(other),
+                _ => unreachable!(),
+            }
+            rust.push(u64::from(tree.is_empty()));
+            let value = tree.find(&key);
+            rust.push(u64::from(tree.contains(&key)));
+            if let Some(&v) = value {
+                rust.push(v as u64);
+            }
+            let common = tree.find_common(other);
+            rust.push(u64::from(common.is_some()));
+            if let Some((key, &value)) = common {
+                dump_key(key, &mut rust);
+                rust.push(value as u64);
+            }
+            let next = rust.len();
+            rust.push(0);
+            tree.for_each(|k, &v| {
+                rust[next] += 1;
+                dump_key(k, &mut rust);
+                rust.push(v as u64);
+                false
+            });
+            tree.for_each(|k, &v| {
+                dump_key(k, &mut rust);
+                rust.push(v as u64);
+                v % 3 == 0
+            });
+        }
+        let mut cpp = vec![0; rust.len()];
+        // Each stream has valid tree selectors and fixed-size inputs.
+        let len = unsafe {
+            phase9b_hash_tree(
+                ops.as_ptr(),
+                ops.len(),
+                pair_keys,
+                cpp.as_mut_ptr(),
+                cpp.len(),
+            )
+        };
+        assert_eq!(len, rust.len(), "trial {trial}");
+        if let Some(i) = rust.iter().zip(&cpp).position(|(r, c)| r != c) {
+            let step = offsets.partition_point(|&offset| offset <= i) - 1;
+            panic!(
+                "trial {trial} step {step}, word {i}: Rust {} C++ {}",
+                rust[i], cpp[i]
+            );
+        }
+    }
+}
+
+#[test]
+fn integer_hash_tree_matches_presolver_order() {
+    compare(false, |op| op.first, |key, trace| trace.push(*key as u64));
+}
+
+#[test]
+fn pair_hash_tree_matches_probing_order() {
+    compare(
+        true,
+        |op| CxxPair::new(op.first, op.second),
+        |key, trace| trace.extend([key.first as u64, key.second as u64]),
+    );
+}
+
+#[repr(C)]
+struct CppSubstitution {
+    subst: HighsInt,
+    stay: HighsInt,
+    scale: f64,
+    offset: f64,
+}
+
+extern "C" {
+    fn phase9b_postsolve_substitutions(
+        reductions: *const CppSubstitution,
+        nreductions: usize,
+        values: *mut f64,
+        ncols: HighsInt,
+    );
+}
+
+#[test]
+fn postsolve_reverses_rowless_doubletons_in_order() {
+    use highs_rust::mip::highs_domain_change::HighsSubstitution;
+    use highs_rust::presolve::highs_postsolve_stack::undo_conflict_graph_substitutions;
+
+    let scale = std::env::var("HIGHS_ORACLE_SCALE")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(1);
+    let mut random = HighsRandom::new(0x2981);
+    for trial in 0..16 * scale {
+        let mut rust = [0.0; 8];
+        rust[7] = if trial % 2 == 0 { 0.0 } else { 1.0 };
+        let mut reductions = Vec::new();
+        let mut expected = rust;
+        for substcol in (0..7).rev() {
+            let staycol = substcol + 1 + random.integer_sup(7 - substcol);
+            let scale = if trial % 4 == 0 { -1.0 } else { 1.0 };
+            let offset = if scale == -1.0 { 1.0 } else { 0.0 };
+            expected[substcol as usize] = offset + scale * expected[staycol as usize];
+            reductions.push(HighsSubstitution {
+                substcol,
+                staycol,
+                scale,
+                offset,
+            });
+        }
+        reductions.reverse();
+        let mut cpp = rust;
+        let cpp_reductions: Vec<_> = reductions
+            .iter()
+            .map(|r| CppSubstitution {
+                subst: r.substcol,
+                stay: r.staycol,
+                scale: r.scale,
+                offset: r.offset,
+            })
+            .collect();
+        // The chain refers only to valid columns in the original coordinates.
+        unsafe {
+            phase9b_postsolve_substitutions(
+                cpp_reductions.as_ptr(),
+                cpp_reductions.len(),
+                cpp.as_mut_ptr(),
+                cpp.len() as HighsInt,
+            )
+        };
+        undo_conflict_graph_substitutions(&reductions, &mut rust);
+        assert_eq!(
+            rust.map(f64::to_bits),
+            cpp.map(f64::to_bits),
+            "trial {trial}"
+        );
+        assert_eq!(rust, expected, "integer recovery trial {trial}");
+    }
+}
+
+extern "C" {
+    fn phase9b_mip_prefix(kind: i32, limit: HighsInt, out: *mut u64, capacity: usize) -> usize;
+    fn phase9b_compact_maps(out: *mut u64, capacity: usize) -> usize;
+}
+
+#[test]
+fn postsolve_maps_keep_original_ids_and_row_types_across_compactions() {
+    use highs_rust::presolve::highs_postsolve_stack::{OrigRowType, PostsolveIndexMaps};
+
+    let mut maps = PostsolveIndexMaps::new(6, 8);
+    maps.set_row_type(2, OrigRowType::Cut);
+    maps.set_row_type(4, OrigRowType::Appended);
+    let mut expected = [0; 80];
+    // The pinned shim emits the complete transcript into this bounded array.
+    let n = unsafe { phase9b_compact_maps(expected.as_mut_ptr(), expected.len()) };
+    let mut tape: Vec<u64> = Vec::new();
+    for (r, c) in [
+        (&[0, -1, 1, -1, 2, 3][..], &[0, 1, -1, 2, -1, 3, 4, 5][..]),
+        (&[-1, 0, 1, -1][..], &[-1, 0, 1, -1, 2, 3][..]),
+    ] {
+        maps.compress(r, c);
+        tape.extend(maps.rows().iter().chain(maps.columns()).map(|&i| i as u64));
+        tape.extend((0..maps.rows().len()).map(|i| maps.row_type(i as HighsInt) as u64));
+        tape.extend(
+            (0..maps.columns().len())
+                .map(|i| u64::from(maps.is_col_linearly_transformable(i as HighsInt))),
+        );
+    }
+    assert_eq!(tape, &expected[..n]);
+}
+
+#[test]
+fn public_mip_presolve_prefix_compacts_and_lifts_mixed_domains() {
+    use highs_rust::highs::Highs;
+    use highs_rust::lp_data::hconst::{
+        HighsModelStatus, HighsPresolveStatus as Pre, HighsVarType, ObjSense,
+    };
+    use highs_rust::lp_data::highs_lp::HighsLp;
+    use highs_rust::lp_data::highs_status::HighsStatus as Call;
+    use highs_rust::lp_data::hstruct::HighsSolution;
+
+    for kind in 0..5 {
+        let mut model = HighsLp::new();
+        model.num_col_ = 3;
+        model.num_row_ = 2;
+        model.sense_ = if kind == 1 {
+            ObjSense::Maximize
+        } else {
+            ObjSense::Minimize
+        };
+        model.offset_ = 0.25;
+        model.col_cost_ = vec![2.0, -3.0, 0.5];
+        model.col_lower_ = vec![if kind == 2 { 0.1 } else { 0.01 }, -10.0, 4.0];
+        model.col_upper_ = vec![if kind == 2 { 0.2 } else { 5.99 }, 10.0, 4.0];
+        model.integrality_ = vec![
+            HighsVarType::Integer,
+            HighsVarType::Continuous,
+            HighsVarType::Integer,
+        ];
+        model.row_lower_ = vec![-f64::INFINITY, -2.0];
+        model.row_upper_ = vec![-4.1, 6.0];
+        model.set_matrix_dimensions();
+        model.a_matrix_.start_ = vec![0, 1, 2, 2];
+        model.a_matrix_.index_ = vec![0, 1];
+        model.a_matrix_.value_ = vec![-2.0, 2.0];
+        if kind == 3 {
+            model.col_lower_ = vec![0.0, 0.0, 4.0];
+            model.col_upper_ = vec![1.0, 0.25, 4.0];
+            model.row_upper_[0] = -1.5;
+            model.a_matrix_.start_ = vec![0, 1, 3, 3];
+            model.a_matrix_.index_ = vec![0, 0, 1];
+            model.a_matrix_.value_ = vec![-2.0, 1.0, 2.0];
+        }
+        if kind == 4 {
+            // An untouched integer column with fractional bounds: a
+            // reduction limit of one publishes its rounded domain.
+            model.num_col_ = 4;
+            model.col_cost_.push(0.0);
+            model.col_lower_.push(0.4);
+            model.col_upper_.push(7.6);
+            model.integrality_.push(HighsVarType::Integer);
+            model.a_matrix_.start_.push(2);
+        }
+        let mut highs = Highs::new();
+        assert_eq!(highs.set_option_value_bool("output_flag", false), Call::Ok);
+        assert_eq!(highs.set_option_value_int("threads", 1), Call::Ok);
+        assert_eq!(highs.set_option_value_string("presolve", "on"), Call::Ok);
+        assert_ne!(highs.pass_model_lp(model.clone()), Call::Error);
+        for limit in [1, -1] {
+            assert_eq!(
+                highs.set_option_value_int("presolve_reduction_limit", limit),
+                Call::Ok
+            );
+            let mut reference = [0; 512];
+            // The pinned presolver runs the same model and publishes a complete transcript.
+            let n =
+                unsafe { phase9b_mip_prefix(kind, limit, reference.as_mut_ptr(), reference.len()) };
+            let mut rust = vec![highs.presolve() as i64 as u64];
+            let status = *highs.get_model_presolve_status();
+            rust.push(status as u64);
+            assert_eq!(
+                status,
+                if kind == 2 {
+                    Pre::Infeasible
+                } else if limit == 1 {
+                    Pre::Reduced
+                } else {
+                    Pre::ReducedToEmpty
+                }
+            );
+            if matches!(status, Pre::Reduced | Pre::ReducedToEmpty) {
+                let lp = highs.get_presolved_lp();
+                rust.extend([lp.num_col_ as u64, lp.num_row_ as u64, lp.offset_.to_bits()]);
+                for v in [
+                    &lp.col_cost_,
+                    &lp.col_lower_,
+                    &lp.col_upper_,
+                    &lp.row_lower_,
+                    &lp.row_upper_,
+                    &lp.a_matrix_.value_,
+                ] {
+                    rust.push(v.len() as u64);
+                    rust.extend(v.iter().map(|&x| x.to_bits()));
+                }
+                for v in [
+                    &lp.a_matrix_.start_[..],
+                    &lp.a_matrix_.index_[..],
+                    highs.get_presolve_orig_cols_index(),
+                    highs.get_presolve_orig_rows_index(),
+                ] {
+                    rust.push(v.len() as u64);
+                    rust.extend(v.iter().map(|&x| x as u64));
+                }
+                rust.extend(lp.integrality_.iter().map(|&v| v as u64));
+                if status == Pre::ReducedToEmpty {
+                    rust.push(highs.postsolve(&HighsSolution::default()) as i64 as u64);
+                    rust.push(*highs.get_model_status() as u64);
+                    let solution = highs.get_solution();
+                    assert!(solution.value_valid);
+                    assert_eq!(
+                        solution.col_value,
+                        match kind {
+                            1 => vec![5.0, -1.0, 4.0],
+                            3 => vec![1.0, 0.25, 4.0],
+                            4 => vec![3.0, 3.0, 4.0, 1.0],
+                            _ => vec![3.0, 3.0, 4.0],
+                        }
+                    );
+                    rust.push(u64::from(solution.value_valid));
+                    rust.extend(
+                        solution
+                            .col_value
+                            .iter()
+                            .chain(&solution.row_value)
+                            .map(|&x| x.to_bits()),
+                    );
+                    rust.push(highs.get_info().objective_function_value.to_bits());
+                    assert_eq!(
+                        highs.get_info().objective_function_value,
+                        match kind {
+                            1 => 15.25,
+                            3 => 3.5,
+                            _ => -0.75,
+                        }
+                    );
+                    let mut cold = Highs::new();
+                    assert_eq!(cold.set_option_value_bool("output_flag", false), Call::Ok);
+                    assert_eq!(cold.set_option_value_int("threads", 1), Call::Ok);
+                    assert_eq!(cold.set_option_value_string("presolve", "on"), Call::Ok);
+                    assert_ne!(cold.pass_model_lp(model.clone()), Call::Error);
+                    let call = cold.run();
+                    assert_eq!(call, Call::Ok);
+                    assert_eq!(*cold.get_model_status(), HighsModelStatus::Optimal);
+                    let point = cold.get_solution();
+                    let info = cold.get_info();
+                    rust.extend([
+                        call as i64 as u64,
+                        *cold.get_model_status() as u64,
+                        u64::from(point.value_valid),
+                    ]);
+                    rust.extend(
+                        point
+                            .col_value
+                            .iter()
+                            .chain(&point.row_value)
+                            .map(|&x| x.to_bits()),
+                    );
+                    rust.extend([
+                        info.objective_function_value.to_bits(),
+                        info.mip_dual_bound.to_bits(),
+                        info.mip_gap.to_bits(),
+                        info.mip_node_count as u64,
+                        info.simplex_iteration_count as u64,
+                    ]);
+                    // The whole info record, the dual and basis flags.
+                    rust.extend([
+                        info.valid as i64 as u64,
+                        info.simplex_iteration_count as i64 as u64,
+                        info.ipm_iteration_count as i64 as u64,
+                        info.crossover_iteration_count as i64 as u64,
+                        info.pdlp_iteration_count as i64 as u64,
+                        info.qp_iteration_count as i64 as u64,
+                        info.primal_solution_status as i64 as u64,
+                        info.dual_solution_status as i64 as u64,
+                        info.basis_validity as i64 as u64,
+                        info.centring_status as i64 as u64,
+                        info.mip_node_count as i64 as u64,
+                        info.num_primal_infeasibilities as i64 as u64,
+                        info.num_semi_infeasibilities as i64 as u64,
+                        info.num_dual_infeasibilities as i64 as u64,
+                        info.num_relative_primal_infeasibilities as i64 as u64,
+                        info.num_relative_dual_infeasibilities as i64 as u64,
+                        info.num_primal_residual_errors as i64 as u64,
+                        info.num_dual_residual_errors as i64 as u64,
+                        info.num_relative_primal_residual_errors as i64 as u64,
+                        info.num_relative_dual_residual_errors as i64 as u64,
+                        info.num_complementarity_violations as i64 as u64,
+                    ]);
+                    rust.extend([
+                        info.objective_function_value.to_bits(),
+                        info.mip_dual_bound.to_bits(),
+                        info.mip_gap.to_bits(),
+                        info.max_integrality_violation.to_bits(),
+                        info.max_primal_infeasibility.to_bits(),
+                        info.sum_primal_infeasibilities.to_bits(),
+                        info.max_semi_infeasibility.to_bits(),
+                        info.sum_semi_infeasibilities.to_bits(),
+                        info.max_dual_infeasibility.to_bits(),
+                        info.sum_dual_infeasibilities.to_bits(),
+                        info.max_relative_primal_infeasibility.to_bits(),
+                        info.max_relative_dual_infeasibility.to_bits(),
+                        info.max_primal_residual_error.to_bits(),
+                        info.max_dual_residual_error.to_bits(),
+                        info.max_relative_primal_residual_error.to_bits(),
+                        info.max_relative_dual_residual_error.to_bits(),
+                        info.max_complementarity_violation.to_bits(),
+                        info.primal_dual_objective_error.to_bits(),
+                        // (primal_dual_integral integrates the gap over
+                        // wall-clock time)
+                    ]);
+                    rust.push(u64::from(point.dual_valid));
+                    rust.push(u64::from(cold.get_basis().valid));
+                }
+            }
+            assert_eq!(
+                rust,
+                &reference[..n],
+                "kind {kind}, reduction limit {limit}"
+            );
+        }
+    }
+}
+
+/// The MIP routes are admitted only where they reproduce the reference
+/// completely; elsewhere they must report the missing port.
+#[test]
+fn mip_routes_outside_the_admitted_domain_report_not_ported() {
+    use highs_rust::embed::{guarded, Outside};
+    use highs_rust::highs::Highs;
+    use highs_rust::lp_data::highs_status::HighsStatus as Call;
+    use std::panic::AssertUnwindSafe;
+    let instances =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../upstream/HiGHS/check/instances");
+    let not_ported = |result: Result<Call, Outside>, what: &str| match result {
+        Err(Outside::NotPorted(text)) => assert!(text.contains(what), "{text}"),
+        other => panic!("expected not ported ({what}), got {other:?}"),
+    };
+    // With presolve off, HPresolve still runs scaleMIP on return. For
+    // flugpl it transforms columns, and the pinned release reports Reduced.
+    let mut highs = Highs::new();
+    assert_eq!(highs.set_option_value_bool("output_flag", false), Call::Ok);
+    assert_eq!(highs.set_option_value_int("threads", 1), Call::Ok);
+    assert_eq!(highs.set_option_value_string("presolve", "off"), Call::Ok);
+    assert_ne!(highs.read_model(instances.join("flugpl.mps").to_str().unwrap()), Call::Error);
+    not_ported(guarded(AssertUnwindSafe(|| highs.presolve())), "scaleMIP");
+    // The same model with presolve off but no column to transform: egout
+    // is published unchanged, as the reference does.
+    let mut highs = Highs::new();
+    assert_eq!(highs.set_option_value_bool("output_flag", false), Call::Ok);
+    assert_eq!(highs.set_option_value_int("threads", 1), Call::Ok);
+    assert_eq!(highs.set_option_value_string("presolve", "off"), Call::Ok);
+    assert_ne!(highs.read_model(instances.join("egout.mps").to_str().unwrap()), Call::Error);
+    assert_eq!(guarded(AssertUnwindSafe(|| highs.presolve())).ok(), Some(Call::Ok));
+    // A MIP that presolve reduces to empty: the cold route reproduces the
+    // reference's results but not its MIP report, so it needs output off.
+    let mut model = highs_rust::lp_data::highs_lp::HighsLp::default();
+    model.num_col_ = 2;
+    model.num_row_ = 1;
+    model.offset_ = 0.25;
+    model.col_cost_ = vec![2.0, -3.0];
+    model.col_lower_ = vec![0.01, -10.0];
+    model.col_upper_ = vec![5.99, 10.0];
+    model.integrality_ = vec![
+        highs_rust::lp_data::hconst::HighsVarType::Integer,
+        highs_rust::lp_data::hconst::HighsVarType::Continuous,
+    ];
+    model.row_lower_ = vec![f64::NEG_INFINITY];
+    model.row_upper_ = vec![-4.1];
+    model.set_matrix_dimensions();
+    model.a_matrix_.start_ = vec![0, 1, 1];
+    model.a_matrix_.index_ = vec![0];
+    model.a_matrix_.value_ = vec![-2.0];
+    for (output, file) in [(true, ""), (false, "mip-improving.sol")] {
+        let mut cold = Highs::new();
+        assert_eq!(cold.set_option_value_bool("output_flag", output), Call::Ok);
+        assert_eq!(cold.set_option_value_bool("log_to_console", false), Call::Ok);
+        assert_eq!(cold.set_option_value_int("threads", 1), Call::Ok);
+        assert_eq!(cold.set_option_value_string("mip_improving_solution_file", file), Call::Ok);
+        assert_ne!(cold.pass_model_lp(model.clone()), Call::Error);
+        not_ported(guarded(AssertUnwindSafe(|| cold.run())), "HighsMipSolver (Phase 11)");
+    }
+    let mut cold = Highs::new();
+    assert_eq!(cold.set_option_value_bool("output_flag", false), Call::Ok);
+    assert_eq!(cold.set_option_value_int("threads", 1), Call::Ok);
+    assert_ne!(cold.pass_model_lp(model), Call::Error);
+    assert_eq!(guarded(AssertUnwindSafe(|| cold.run())).ok(), Some(Call::Ok));
+}

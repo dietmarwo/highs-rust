@@ -134,6 +134,7 @@ pub struct HFactor {
     pub num_col: HighsInt,
     pub num_basic: HighsInt,
     pub inv_num_row: f64,
+    pub(crate) small_node_triangular_solve: bool,
 
     // Private in the original.
     pub a_matrix_valid: bool,
@@ -274,6 +275,77 @@ fn solve_matrix_t(
     }
 }
 
+/// Solve the active rows of a small triangular factor in pivot order.
+/// The support mask replaces the DFS stack. The factor's pivot order is
+/// already topological, including the extra upper pivots added by FT.
+#[allow(clippy::too_many_arguments)]
+fn solve_small_triangular(
+    base_rows: usize,
+    lookup: &[HighsInt],
+    pivot_index: &[HighsInt],
+    pivot_value: Option<&[f64]>,
+    starts: &[HighsInt],
+    ends: &[HighsInt],
+    index: &[HighsInt],
+    values: &[f64],
+    reverse: bool,
+    rhs: &mut HVector,
+) {
+    let mut pending = [0u64; 16];
+    let mut pending_chunks = 0u16;
+    let mut reached = [0u64; 16];
+    for &row in &rhs.index[..u(rhs.count)] {
+        let pivot = u(lookup[u(row)]);
+        pending[pivot >> 6] |= 1u64 << (pivot & 63);
+        pending_chunks |= 1u16 << (pivot >> 6);
+    }
+    let mut extra_work = 0;
+    let mut count = 0;
+    while pending_chunks != 0 {
+        let chunk = if reverse { 15 - pending_chunks.leading_zeros() as usize }
+            else { pending_chunks.trailing_zeros() as usize };
+        let mask = pending[chunk];
+        let offset = if reverse { 63 - mask.leading_zeros() as usize }
+            else { mask.trailing_zeros() as usize };
+        let pivot = (chunk << 6) + offset;
+        let bit = 1u64 << offset;
+        pending[chunk] &= !bit;
+        if pending[chunk] == 0 {
+            pending_chunks &= !(1u16 << chunk);
+        }
+        let row = u(pivot_index[pivot]);
+        let mut multiplier = rhs.array[row];
+        if multiplier.abs() <= K_HIGHS_TINY {
+            rhs.array[row] = 0.0;
+            continue;
+        }
+        let start = u(starts[pivot]);
+        let end = u(ends[pivot]);
+        if pivot >= base_rows && (reached[chunk] & bit) != 0 {
+            extra_work += 20 + 10 * (end - start);
+        }
+        if let Some(diagonal) = pivot_value {
+            multiplier /= diagonal[pivot];
+            rhs.array[row] = multiplier;
+        }
+        rhs.index[count] = row as HighsInt;
+        count += 1;
+        for (&target, &coefficient) in index[start..end].iter().zip(&values[start..end]) {
+            let target = u(target);
+            rhs.array[target] -= multiplier * coefficient;
+            let position = u(lookup[target]);
+            debug_assert!(if reverse { position < pivot } else { position > pivot });
+            let chunk = position >> 6;
+            let bit = 1u64 << (position & 63);
+            pending[chunk] |= bit;
+            pending_chunks |= 1u16 << chunk;
+            reached[chunk] |= bit;
+        }
+    }
+    rhs.count = count as HighsInt;
+    rhs.synthetic_tick += extra_work as f64;
+}
+
 /// `solveHyper` (static in HFactor.cpp). `h_end` is given as a slice and an
 /// offset into it, since the original passes `&l_start[1]`.
 #[allow(clippy::too_many_arguments)]
@@ -288,7 +360,15 @@ fn solve_hyper(
     h_index: &[HighsInt],
     h_value: &[f64],
     rhs: &mut HVector,
+    small_order: Option<bool>,
 ) {
+    if let Some(reverse) = small_order.filter(|_| h_pivot_index.len() <= 1024) {
+        solve_small_triangular(
+            u(h_size), h_lookup, h_pivot_index, h_pivot_value, h_start,
+            &h_end[h_end_offset..], h_index, h_value, reverse, rhs,
+        );
+        return;
+    }
     let mut rhs_count = rhs.count;
     let HVector { index: rhs_index, array: rhs_array, cwork, iwork, synthetic_tick, count, .. } = rhs;
     let list_mark = cwork;
@@ -1869,6 +1949,7 @@ impl HFactor {
                 &self.l_index,
                 &self.l_value,
                 rhs,
+                self.small_node_triangular_solve.then_some(false),
             );
             ft.stop(FACTOR_FTRAN_LOWER_HYPER, clock);
         }
@@ -1914,6 +1995,7 @@ impl HFactor {
                 &self.lr_index,
                 &self.lr_value,
                 rhs,
+                self.small_node_triangular_solve.then_some(true),
             );
             ft.stop(FACTOR_BTRAN_LOWER_HYPER, clock);
         }
@@ -2016,6 +2098,7 @@ impl HFactor {
                 &self.u_index,
                 &self.u_value,
                 rhs,
+                self.small_node_triangular_solve.then_some(true),
             );
             ft.stop(use_clock, clock);
         }
@@ -2086,6 +2169,7 @@ impl HFactor {
                 &self.ur_index,
                 &self.ur_value,
                 rhs,
+                self.small_node_triangular_solve.then_some(false),
             );
             ft.stop(FACTOR_BTRAN_UPPER_HYPER, clock);
         }

@@ -10,7 +10,7 @@ use crate::util::highs_int::HighsInt;
 
 /// `SimplexBasis`. `hash` has no initialiser in the original; the port
 /// starts it at 0.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct SimplexBasis {
     pub basic_index_: Vec<HighsInt>,
     pub nonbasic_flag_: Vec<i8>,
@@ -19,6 +19,24 @@ pub struct SimplexBasis {
     pub debug_id: HighsInt,
     pub debug_update_count: HighsInt,
     pub debug_origin_name: Vec<u8>,
+}
+
+impl Clone for SimplexBasis {
+    fn clone(&self) -> Self {
+        let mut basis = Self::default();
+        basis.clone_from(self);
+        basis
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.basic_index_.clone_from(&source.basic_index_);
+        self.nonbasic_flag_.clone_from(&source.nonbasic_flag_);
+        self.nonbasic_move_.clone_from(&source.nonbasic_move_);
+        self.hash = source.hash;
+        self.debug_id = source.debug_id;
+        self.debug_update_count = source.debug_update_count;
+        self.debug_origin_name.clone_from(&source.debug_origin_name);
+    }
 }
 
 impl Default for SimplexBasis {

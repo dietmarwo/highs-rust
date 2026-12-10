@@ -297,16 +297,26 @@ pub fn get_kkt_failures(
                     info.active_bound_norm = max(upper.abs(), info.active_bound_norm);
                 }
             } else {
-                let f = get_variable_kkt_failures(
-                    tol.primal_feasibility,
-                    tol.dual_feasibility,
-                    mip_feasibility_tolerance,
-                    lower,
-                    upper,
-                    value,
-                    dual,
-                    integrality,
-                );
+                // With a feasible continuous variable, these entries are
+                // all zero. The active-bound norms were collected in pass 0.
+                let at_feasible_bound = value >= lower && value <= upper
+                    && (dual == 0.0 || lower == upper
+                        || (!(lower <= -K_HIGHS_INF && upper >= K_HIGHS_INF)
+                            && if value < (lower + upper) * 0.5 { dual > 0.0 } else { dual < 0.0 }));
+                let f = if !have_integrality && at_feasible_bound {
+                    VariableKktFailures::default()
+                } else {
+                    get_variable_kkt_failures(
+                        tol.primal_feasibility,
+                        tol.dual_feasibility,
+                        mip_feasibility_tolerance,
+                        lower,
+                        upper,
+                        value,
+                        dual,
+                        integrality,
+                    )
+                };
                 let primal_infeasibility = f.primal_infeasibility;
                 if primal_infeasibility > 0.0 {
                     if primal_infeasibility > tol.primal_feasibility {
@@ -962,6 +972,130 @@ pub fn get_complementarity_violations(
         }
         *max_complementarity_violation = max(complementarity_violation, *max_complementarity_violation);
     }
+    true
+}
+
+/// Check the quiet node LP's feasible basic solution in one pass. The
+/// general path still checks larger residuals, free singleton costs and
+/// cases where relative infeasibility depends on individual variables.
+pub(crate) fn check_clean_node_basis(
+    info: &mut HighsInfo,
+    lp: &HighsLp,
+    solution: &HighsSolution,
+    basis: &HighsBasis,
+    options: &HighsOptions,
+) -> bool {
+    if !basis.valid || !solution.value_valid || !solution.dual_valid
+        || !lp.integrality_.is_empty() || options.highs_debug_level != 0
+        || options.highs_analysis_level != 0 || options.log_options.output_flag()
+    {
+        return false;
+    }
+    let nc = lp.num_col_ as usize;
+    let nr = lp.num_row_ as usize;
+    let tol = kkt_tolerances(options);
+    if !(0.0 < tol.primal_feasibility && tol.primal_feasibility < 1.0
+        && 0.0 < tol.dual_feasibility && tol.dual_feasibility < 1.0)
+    {
+        return false;
+    }
+    let sense = lp.sense_ as i32 as f64;
+    let cols = (0..nc).map(|j| (
+        lp.col_lower_[j], lp.col_upper_[j], solution.col_value[j], solution.col_dual[j], lp.col_cost_[j],
+    ));
+    let rows = (0..nr).map(|i| (
+        lp.row_lower_[i], lp.row_upper_[i], solution.row_value[i], solution.row_dual[i], 0.0,
+    ));
+    let mut primal_obj = HighsCDouble::from(lp.offset_);
+    let mut dual_obj = HighsCDouble::from(lp.offset_);
+    let mut active_cost_norm = 0.0;
+    let mut active_bound_norm = 0.0;
+    let mut max_primal = 0.0_f64;
+    let mut sum_primal = 0.0;
+    let mut max_dual = 0.0_f64;
+    let mut sum_dual = 0.0;
+    let mut max_complementarity = 0.0_f64;
+    for (j, (lo, hi, x, price, cost)) in cols.chain(rows).enumerate() {
+        if !x.is_finite() || !price.is_finite() {
+            return false;
+        }
+        let residual = max(max(lo - x, x - hi), 0.0);
+        if residual > tol.primal_feasibility {
+            return false;
+        }
+        max_primal = max(max_primal, residual);
+        sum_primal += residual;
+        let free = lo == -K_HIGHS_INF && hi == K_HIGHS_INF;
+        if j < nc && cost != 0.0 {
+            if free && lp.a_matrix_.start_[j + 1] - lp.a_matrix_.start_[j] == 1 {
+                return false;
+            }
+            if x != 0.0 {
+                primal_obj += HighsCDouble::from(cost) * x;
+            }
+        }
+        if price * price < tol.dual_feasibility {
+            active_cost_norm = max(cost.abs(), active_cost_norm);
+        }
+        if price != 0.0 {
+            let at_lower = x < (lo + hi) * 0.5;
+            let bound = if free { 1.0 } else if at_lower { lo } else { hi };
+            let signed_price = sense * price;
+            let width = hi - lo;
+            let dual_residual = if free {
+                price.abs()
+            } else if width * width > tol.primal_feasibility && at_lower != (signed_price > 0.0) {
+                price.abs()
+            } else {
+                0.0
+            };
+            let slack = if free { 1.0 } else { (x - bound).abs() };
+            let complementarity = slack * price.abs();
+            if dual_residual > tol.dual_feasibility || complementarity > tol.optimality {
+                return false;
+            }
+            max_dual = max(max_dual, dual_residual);
+            sum_dual += dual_residual;
+            max_complementarity = max(max_complementarity, complementarity);
+            dual_obj += HighsCDouble::from(bound) * price;
+        }
+        match kkt_active_bound(lo, hi, x, tol.primal_feasibility) {
+            K_HIGHS_SOLUTION_LO => active_bound_norm = max(lo.abs(), active_bound_norm),
+            K_HIGHS_SOLUTION_UP => active_bound_norm = max(hi.abs(), active_bound_norm),
+            _ => {}
+        }
+    }
+    let primal_obj = f64::from(primal_obj);
+    let dual_obj = f64::from(dual_obj);
+    let gap = (primal_obj - dual_obj).abs()
+        / (1.0 + (primal_obj - lp.offset_).abs() + (dual_obj - lp.offset_).abs());
+    if !gap.is_finite() || gap > tol.optimality {
+        return false;
+    }
+    info.invalidate_kkt();
+    info.objective_function_value = primal_obj;
+    info.primal_solution_status = K_SOLUTION_STATUS_FEASIBLE as HighsInt;
+    info.dual_solution_status = K_SOLUTION_STATUS_FEASIBLE as HighsInt;
+    info.num_primal_infeasibilities = 0;
+    info.max_primal_infeasibility = max_primal;
+    info.sum_primal_infeasibilities = sum_primal;
+    info.num_dual_infeasibilities = 0;
+    info.max_dual_infeasibility = max_dual;
+    info.sum_dual_infeasibilities = sum_dual;
+    info.num_semi_infeasibilities = 0;
+    info.max_semi_infeasibility = 0.0;
+    info.sum_semi_infeasibilities = 0.0;
+    info.num_relative_primal_infeasibilities = 0;
+    // A nonzero residual accepted above is strictly on an active bound,
+    // or has a squared price below the configured dual tolerance.
+    info.max_relative_primal_infeasibility = max_primal / (1.0 + active_bound_norm);
+    info.num_relative_dual_infeasibilities = 0;
+    info.max_relative_dual_infeasibility = max_dual / (1.0 + active_cost_norm);
+    info.num_complementarity_violations = 0;
+    info.max_complementarity_violation = max_complementarity;
+    info.primal_dual_objective_error = gap;
+    info.active_bound_norm = active_bound_norm;
+    info.active_cost_norm = active_cost_norm;
     true
 }
 
@@ -1885,5 +2019,59 @@ impl HighsBasis {
         printf("%s debug_id = %d\n", &[p, Arg::I(self.debug_id as i32 as i64)]);
         printf("%s debug_update_count = %d\n", &[p, Arg::I(self.debug_update_count as i32 as i64)]);
         printf("%s debug_origin_name = %s\n", &[p, Arg::S(&self.debug_origin_name)]);
+    }
+}
+
+#[cfg(test)]
+mod node_kkt_tests {
+    use super::*;
+    use crate::util::highs_sparse_matrix::HighsSparseMatrix;
+
+    #[test]
+    fn quiet_node_check_matches_full_kkt_for_a_tolerated_bound_residual() {
+        let options = HighsOptions::default();
+        options.output_flag.set(false);
+        let lp = HighsLp {
+            num_col_: 2,
+            num_row_: 1,
+            col_cost_: vec![-1., 0.],
+            col_lower_: vec![0., 0.],
+            col_upper_: vec![1., 1.],
+            row_lower_: vec![0.],
+            row_upper_: vec![2.],
+            a_matrix_: HighsSparseMatrix {
+                format_: MatrixFormat::Colwise,
+                num_col_: 2,
+                num_row_: 1,
+                start_: vec![0, 1, 1],
+                index_: vec![0],
+                value_: vec![1.],
+                ..HighsSparseMatrix::default()
+            },
+            ..HighsLp::default()
+        };
+        let mut solution = HighsSolution {
+            value_valid: true,
+            dual_valid: true,
+            col_value: vec![1. + 2e-10, 0.5],
+            row_value: vec![1. + 2e-10],
+            col_dual: vec![-1., 0.],
+            row_dual: vec![0.],
+        };
+        let basis = HighsBasis {
+            valid: true,
+            col_status: vec![HighsBasisStatus::Upper, HighsBasisStatus::Basic],
+            row_status: vec![HighsBasisStatus::Lower],
+            ..HighsBasis::default()
+        };
+        let mut status = HighsModelStatus::Optimal;
+        let mut expected = HighsInfo::default();
+        lp_kkt_check(&mut status, &mut expected, &lp, &solution, &basis, &options, b"");
+        let mut actual = HighsInfo::default();
+        assert_eq!(status, HighsModelStatus::Optimal);
+        assert!(check_clean_node_basis(&mut actual, &lp, &solution, &basis, &options));
+        assert!(actual.equal(&expected));
+        solution.col_value[0] = 1.1;
+        assert!(!check_clean_node_basis(&mut actual, &lp, &solution, &basis, &options));
     }
 }

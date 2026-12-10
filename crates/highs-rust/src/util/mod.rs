@@ -9,6 +9,7 @@ pub mod highs_component;
 pub mod highs_data_stack;
 pub mod highs_disjoint_sets;
 pub mod highs_hash;
+pub mod highs_hash_tree;
 pub mod highs_int;
 pub mod highs_integers;
 pub mod highs_linear_sum_bounds;

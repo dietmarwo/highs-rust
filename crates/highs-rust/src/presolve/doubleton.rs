@@ -46,8 +46,8 @@ impl Doubleton {
             upper_tightened,
             ref subst_entries,
         } = *self;
-        solution.col_value[subst] = f64::from(
-            (rhs - HighsCDouble::from(stay_coef) * solution.col_value[stay]) / subst_coef,
+        solution.col_value[subst] = super::highs_postsolve_stack::undo_doubleton_primal(
+            rhs, stay_coef, subst_coef, solution.col_value[stay],
         );
         if !solution.dual_valid {
             return;

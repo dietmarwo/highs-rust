@@ -101,7 +101,10 @@ fn main() {
         .file(manifest.join("shim/phase7.cpp"))
         .file(manifest.join("shim/phase7f.cpp"))
         .file(manifest.join("shim/phase8.cpp"))
-        .file(manifest.join("shim/phase9a.cpp"));
+        .file(manifest.join("shim/phase9a.cpp"))
+        .file(manifest.join("shim/phase9b.cpp"))
+        .file(manifest.join("shim/phase11a.cpp"))
+        .file(manifest.join("shim/phase10a.cpp"));
     if std::env::var("CARGO_FEATURE_ZLIB").is_ok() {
         b3.define("ORACLE_ZLIB", None);
     }

@@ -2,7 +2,7 @@
 //! HPresolveAnalysis.cpp (MIT).
 
 use super::doubleton::disjoint_doubletons;
-use super::initial_rows::{empty_col_status, initial_rows};
+use super::initial_rows::{empty_col_status, initial_mip_rows, initial_rows};
 use super::initial_sweep::{empty_col, retain, rule_enabled, sweep, Reduction};
 use crate::cxx::printf::Arg;
 use crate::cxx::ub;
@@ -17,7 +17,7 @@ use crate::lp_data::hconst::{
     K_PRESOLVE_RULE_ZERO_COST_SINGLETON,
 };
 use crate::lp_data::hconst::{
-    ObjSense, K_PRESOLVE_RULE_DOUBLETON_EQUATION, K_PRESOLVE_RULE_FIXED_COL,
+    HighsVarType, ObjSense, K_PRESOLVE_RULE_DOUBLETON_EQUATION, K_PRESOLVE_RULE_FIXED_COL,
 };
 use crate::lp_data::highs_lp::HighsLp;
 use crate::lp_data::highs_model_utils::util_presolve_rule_type_to_string;
@@ -25,6 +25,138 @@ use crate::lp_data::highs_options::{may_require_basis_postsolve, use_ipm, use_pd
 use crate::lp_data::hstruct::HighsPresolveRuleLog;
 use crate::util::highs_int::HighsInt;
 use crate::util::highs_solver_select::solver_selection_may_choose_ipm;
+
+/// MIP input, initial scans and publication at the supported HPresolve
+/// boundaries. MIP passes beyond this prefix still report unsupported.
+pub(crate) fn presolve_mip(
+    data: &mut PresolveComponentData,
+    model: &HighsLp,
+    options: &HighsOptions,
+    read_clock: impl Fn() -> f64,
+) -> Status {
+    let lp = &mut data.reduced_lp_;
+    *lp = model.clone();
+    let log_options = &options.log_options;
+    let reduction_limit = options.presolve_reduction_limit;
+    let limit = usize::try_from(reduction_limit).unwrap_or(usize::MAX);
+    let enabled = options.presolve != K_HIGHS_OFF_STRING;
+    // HPresolve::setInput (a first presolve: silentLog() is false)
+    report_rule_selection(options, true);
+    if enabled && limit != usize::MAX {
+        highs_log_dev(
+            log_options,
+            HighsLogType::Info,
+            "HPresolve::setInput reductionLimit = %d\n",
+            &[Arg::I(reduction_limit as i32 as i64)],
+        );
+    }
+    // HPresolve::presolve
+    if lp.sense_ == ObjSense::Maximize {
+        lp.col_cost_.iter_mut().for_each(|cost| *cost = -*cost);
+        lp.offset_ = -lp.offset_;
+        lp.sense_ = ObjSense::Minimize;
+    }
+    let presolve_start = read_clock();
+    if enabled {
+        highs_log_user(log_options, HighsLogType::Info, "Presolving model\n", &[]);
+        report_size(lp, options, presolve_start);
+    }
+    let initial_size = lp.num_col_ + lp.num_row_;
+
+    let mut columns = (0..lp.num_col_).collect();
+    let mut rows = (0..lp.num_row_).collect();
+    let mut reductions = Vec::new();
+    let mut log = vec![HighsPresolveRuleLog::default(); K_PRESOLVE_RULE_COUNT as usize];
+    let stop = |n: usize| (n & 1023 == 0 && read_clock() >= options.time_limit) || n >= limit;
+    let status = 'presolve: {
+        // checkOriginalModelBounds
+        let feastol = options.mip_feasibility_tolerance;
+        for (col, &kind) in lp.integrality_.iter().enumerate() {
+            if kind != HighsVarType::Continuous {
+                lp.col_lower_[col] = (lp.col_lower_[col] - feastol).ceil();
+                lp.col_upper_[col] = (lp.col_upper_[col] + feastol).floor();
+            }
+            if lp.col_lower_[col] > lp.col_upper_[col] {
+                break 'presolve Status::Infeasible;
+            }
+        }
+        if lp.row_lower_.iter().zip(&lp.row_upper_).any(|(l, u)| l > u) {
+            break 'presolve Status::Infeasible;
+        }
+        if !enabled {
+            highs_log_user(log_options, HighsLogType::Info, "\nPresolve is switched off\n", &[]);
+            // presolveReturn() still runs scaleMIP on the whole model.
+            if mip_scaling_needed(lp) {
+                ub::not_ported("HPresolve::scaleMIP (Phase 9b)");
+                return Status::NullError;
+            }
+            break 'presolve Status::NotReduced;
+        }
+        if options.presolve_rule_test != 0 {
+            return Status::NullError;
+        }
+        let status = initial_mip_rows(lp, options, &mut columns, &mut rows, &mut reductions, &mut log, stop);
+        // A model reduced to empty reaches the main loop, whose first
+        // size report fires; a reached limit returns before it.
+        if status == Status::ReducedToEmpty
+            && options.log_options.output_flag()
+            && ((lp.num_col_ + lp.num_row_) as f64) < 0.85 * initial_size as f64
+            && !stop(reductions.len())
+        {
+            report_size(lp, options, read_clock());
+        }
+        status
+    };
+    if status == Status::NullError {
+        return status;
+    }
+    // HPresolve::run: reportReductions
+    if enabled && limit != usize::MAX {
+        highs_log_user(
+            log_options,
+            HighsLogType::Info,
+            "Presolve performed %lld of %lld permitted reductions\n",
+            &[Arg::I(reductions.len() as i64), Arg::I(reduction_limit as i64)],
+        );
+    }
+    if matches!(status, Status::NotReduced | Status::Reduced | Status::ReducedToEmpty) {
+        data.post_solve_stack.orig_col_index = columns;
+        data.post_solve_stack.orig_row_index = rows;
+        data.post_solve_stack.initial_sweep = Some(reductions);
+    }
+    // runPresolve does not copy the MIP presolve's rule log (the
+    // assignment is commented out), so the published log stays empty.
+    let _ = log;
+    status
+}
+
+/// Whether `HPresolve::scaleMIP` would transform a column, which records a
+/// reduction. It first scales each row with a continuous column by a power
+/// of two that brings its largest continuous coefficient near one (rows
+/// scaling alone records nothing), then checks each continuous column the
+/// same way.
+fn mip_scaling_needed(lp: &HighsLp) -> bool {
+    let scale = |max_abs: f64| (-max_abs.log2()).round().exp2();
+    let a = &lp.a_matrix_;
+    let continuous = |col: usize| lp.integrality_.get(col).map_or(true, |&k| k == HighsVarType::Continuous);
+    let columns = || (0..lp.num_col_ as usize).filter(|&col| continuous(col));
+    let mut row_scale = vec![0.0_f64; lp.num_row_ as usize];
+    for col in columns() {
+        for k in a.start_[col] as usize..a.start_[col + 1] as usize {
+            let row = a.index_[k] as usize;
+            row_scale[row] = row_scale[row].max(a.value_[k].abs());
+        }
+    }
+    // (the sign of a row scale does not change a column's largest |a|)
+    let row_scale: Vec<f64> =
+        row_scale.iter().map(|&max_abs| if max_abs == 0.0 { 1.0 } else { scale(max_abs) }).collect();
+    columns().any(|col| {
+        let max_abs = (a.start_[col] as usize..a.start_[col + 1] as usize)
+            .map(|k| (a.value_[k] * row_scale[a.index_[k] as usize]).abs())
+            .fold(0.0_f64, f64::max);
+        max_abs != 0.0 && scale(max_abs) != 1.0
+    })
+}
 
 pub(crate) fn presolve_lp(
     data: &mut PresolveComponentData,
@@ -43,7 +175,7 @@ pub(crate) fn presolve_lp(
     let enabled = options.presolve != K_HIGHS_OFF_STRING;
 
     let log_options = &options.log_options;
-    report_rule_selection(options);
+    report_rule_selection(options, false);
     if enabled && limit != usize::MAX {
         highs_log_dev(
             log_options,
@@ -384,7 +516,7 @@ fn report_dimensions(
     );
 }
 
-fn report_rule_selection(options: &HighsOptions) {
+fn report_rule_selection(options: &HighsOptions, mip: bool) {
     let log = &options.log_options;
     let dev = log.log_dev_level() != 0;
     let initial_sweep_only = K_PRESOLVE_RULE_EMPTY_ROW..=K_PRESOLVE_RULE_FIXED_COL;
@@ -435,7 +567,8 @@ fn report_rule_selection(options: &HighsOptions) {
             highs_log_user(log, HighsLogType::Info, qualifier, &[]);
         }
     }
-    if !dev || options.presolve_mode == HighsInt::from(K_PRESOLVE_MODE_INITIAL_SWEEP) {
+    // For a MIP, chooseRules switches off no rule for postsolve.
+    if !dev || mip || options.presolve_mode == HighsInt::from(K_PRESOLVE_MODE_INITIAL_SWEEP) {
         return;
     }
     let light = presolve_light(options);
