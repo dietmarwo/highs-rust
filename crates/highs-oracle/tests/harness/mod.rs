@@ -376,6 +376,28 @@ pub fn mask_text(d: &[u8]) -> Vec<u8> {
                 continue 'outer;
             }
         }
+        // Presolve's dependent equations line (log_dev_level > 0):
+        // " in %.2fs with bounds in (%.2f, %.2f)s", all from the clock
+        if d[i..].starts_with(b" in ") {
+            let mut number = Vec::new();
+            let j = mask_number(&d, i + 4, &mut number);
+            let bounds = b"s with bounds in (";
+            if !number.is_empty() && d[j..].starts_with(bounds) {
+                let mut masked = b" in #".to_vec();
+                masked.extend_from_slice(bounds);
+                let k = mask_number(&d, j + bounds.len(), &mut masked);
+                if d[k..].starts_with(b", ") {
+                    masked.extend_from_slice(b", ");
+                    let k = mask_number(&d, k + 2, &mut masked);
+                    if d[k..].starts_with(b")s") {
+                        out.extend_from_slice(&masked);
+                        i = k;
+                        count("Dependent equations search \" in %.2fs with bounds in (%.2f, %.2f)s\"");
+                        continue 'outer;
+                    }
+                }
+            }
+        }
         if at_line_start(&d, i) {
             for (name, what) in RUN_DATA_TIME_FIELDS.iter() {
                 if d[i..].starts_with(name) {
@@ -419,7 +441,31 @@ pub fn mask_text(d: &[u8]) -> Vec<u8> {
                     && digits(&tokens[2][tokens[2].len() - 3..tokens[2].len() - 1]);
                 is_iis.then(|| line_start + body_start + body.len() - tokens[2].len())
             };
-            if is_report {
+            // Presolve's report "%d rows, %d cols, %d nonzeros %ds"
+            // (timeless_log off): whole seconds of the run clock
+            let presolve_report = {
+                let body_start = line.iter().rposition(|&c| c == b'|').map(|p| p + 1).unwrap_or(0);
+                let tokens: Vec<&[u8]> =
+                    line[body_start..].split(|&c| c == b' ').filter(|t| !t.is_empty()).collect();
+                let digits = |t: &[u8]| !t.is_empty() && t.iter().all(|c| c.is_ascii_digit());
+                tokens.len() == 7
+                    && digits(tokens[0])
+                    && tokens[1] == b"rows,"
+                    && digits(tokens[2])
+                    && tokens[3] == b"cols,"
+                    && digits(tokens[4])
+                    && tokens[5] == b"nonzeros"
+                    && tokens[6].len() >= 2
+                    && tokens[6].ends_with(b"s")
+                    && digits(&tokens[6][..tokens[6].len() - 1])
+                    && line.ends_with(tokens[6])
+            };
+            if presolve_report {
+                let sp = line.iter().rposition(|&c| c == b' ').unwrap();
+                out.truncate(line_start + sp + 1);
+                out.extend_from_slice(b"#s");
+                count("presolve report run time \"%ds\"");
+            } else if is_report {
                 if let Some(sp) = line.iter().rposition(|&c| c == b' ') {
                     let tail = &line[sp + 1..line.len() - 1];
                     let ok = tail.split(|&c| c == b'.').count() == 2 && tail.iter().all(|&c| c.is_ascii_digit() || c == b'.');
