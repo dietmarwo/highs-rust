@@ -148,6 +148,9 @@ pub struct HEkkDual<'a> {
     pub multi_finish: Vec<MFinish>,
     /// Port only: the highest iteration count of the solver's loops, and
     /// the passes since it was reached (see `stalled`).
+    reuse_workspace: bool,
+    prepared_duals: bool,
+    prepared_first_rebuild: bool,
     stall_iteration: HighsInt,
     stall_passes: u32,
     /// Port only (H47): built while another solver's `solve` runs (the
@@ -162,11 +165,55 @@ pub struct HEkkDual<'a> {
 /// solve is taken not to end (H48).
 const K_STALL_PASS_LIMIT: u32 = 10_000;
 
+impl Drop for HEkkDual<'_> {
+    fn drop(&mut self) {
+        if self.reuse_workspace {
+            self.ekk.dual_workspace = [
+                std::mem::take(&mut self.row_ep),
+                std::mem::take(&mut self.row_ap),
+                std::mem::take(&mut self.col_aq),
+                std::mem::take(&mut self.col_bfrt),
+                std::mem::take(&mut self.col_dse),
+                std::mem::take(&mut self.dev_row_ep),
+                std::mem::take(&mut self.dev_col_dse),
+            ];
+            self.ekk.dual_pricing_workspace = (
+                HEkkDualRow {
+                    pack_index: std::mem::take(&mut self.dual_row.pack_index),
+                    pack_value: std::mem::take(&mut self.dual_row.pack_value),
+                    work_data: std::mem::take(&mut self.dual_row.work_data),
+                    work_group: std::mem::take(&mut self.dual_row.work_group),
+                    ..HEkkDualRow::default()
+                },
+                HEkkDualRHS {
+                    work_mark: std::mem::take(&mut self.dual_rhs.work_mark),
+                    work_index: std::mem::take(&mut self.dual_rhs.work_index),
+                    work_infeasibility: std::mem::take(&mut self.dual_rhs.work_infeasibility),
+                    ..HEkkDualRHS::default()
+                },
+            );
+            self.ekk.dual_pricing_workspace.0.work_group.clear();
+        }
+    }
+}
+
 impl<'a> HEkkDual<'a> {
     /// The constructor `HEkkDual(simplex)`.
     pub fn new(ekk: &'a mut HEkk) -> Self {
-        let limit = u(K_HIGHS_SLICED_LIMIT);
         let nested = ekk.solver_depth_ > 0;
+        let reuse_workspace = ekk.node_reoptimization && !nested
+            && ekk.info_.simplex_strategy == K_SIMPLEX_STRATEGY_DUAL_PLAIN;
+        let limit = if reuse_workspace { 0 } else { u(K_HIGHS_SLICED_LIMIT) };
+        let [row_ep, row_ap, col_aq, col_bfrt, col_dse, dev_row_ep, dev_col_dse] = if reuse_workspace {
+            std::mem::take(&mut ekk.dual_workspace)
+        } else {
+            Default::default()
+        };
+        let (dual_row, dual_rhs) = if reuse_workspace {
+            std::mem::take(&mut ekk.dual_pricing_workspace)
+        } else {
+            Default::default()
+        };
         let mut d = HEkkDual {
             ekk,
             algorithm: SimplexAlgorithm::Dual,
@@ -187,16 +234,16 @@ impl<'a> HEkkDual<'a> {
             solve_phase: 0,
             rebuild_reason: 0,
             num_exact_objective_bound_call_: 0,
-            row_ep: HVector::default(),
-            row_ap: HVector::default(),
-            col_aq: HVector::default(),
-            col_bfrt: HVector::default(),
-            col_dse: HVector::default(),
-            dev_row_ep: HVector::default(),
-            dev_col_dse: HVector::default(),
-            dual_row: HEkkDualRow::default(),
+            row_ep,
+            row_ap,
+            col_aq,
+            col_bfrt,
+            col_dse,
+            dev_row_ep,
+            dev_col_dse,
+            dual_row,
             dual_infeas_count: 0,
-            dual_rhs: HEkkDualRHS::default(),
+            dual_rhs,
             row_out: 0,
             variable_out: 0,
             move_out: 0,
@@ -225,6 +272,9 @@ impl<'a> HEkkDual<'a> {
             multi_choose_again_set: false,
             multi_choice: vec![MChoice::default(); limit],
             multi_finish: vec![MFinish::default(); limit],
+            reuse_workspace,
+            prepared_duals: reuse_workspace,
+            prepared_first_rebuild: false,
             stall_iteration: 0,
             stall_passes: 0,
             nested,
@@ -232,8 +282,6 @@ impl<'a> HEkkDual<'a> {
         };
         d.stall_iteration = d.ekk.iteration_count_;
         d.initialise_instance();
-        d.dual_row.setup(d.ekk);
-        d.dual_rhs.setup(d.ekk);
         if d.ekk.info_.simplex_strategy != K_SIMPLEX_STRATEGY_DUAL_PLAIN {
             d.initialise_instance_parallel();
         }
@@ -312,9 +360,12 @@ impl<'a> HEkkDual<'a> {
             self.log_dev(HighsLogType::Error, "HDual:: Should enter solve with INVERT\n", &[]);
             return self.ekk.return_from_solve(HighsStatus::Error);
         }
-        // The duals without cost perturbation
-        self.ekk.initialise_cost(SimplexAlgorithm::Dual, K_SOLVE_PHASE_UNKNOWN, false);
-        self.ekk.compute_dual();
+        // The serial node entry already computed unperturbed duals for
+        // this factor and objective. No basis or cost changed on entry.
+        if !std::mem::take(&mut self.prepared_duals) {
+            self.ekk.initialise_cost(SimplexAlgorithm::Dual, K_SOLVE_PHASE_UNKNOWN, false);
+            self.ekk.compute_dual();
+        }
         self.ekk.compute_simplex_dual_infeasible();
         let dual_feasible_with_unperturbed_costs = self.ekk.info_.num_dual_infeasibilities == 0;
         let dual_feasibility_tolerance = self.ekk.opt().dual_feasibility_tolerance;
@@ -344,7 +395,7 @@ impl<'a> HEkkDual<'a> {
         let near_optimal = no_simplex_dual_infeasibilities
             && self.ekk.info_.num_primal_infeasibilities < 1000
             && self.ekk.info_.max_primal_infeasibility < 1e-3;
-        if near_optimal {
+        if near_optimal && self.ekk.opt().log_options.output_flag() {
             let info = &self.ekk.info_;
             self.log_dev(
                 HighsLogType::Detailed,
@@ -352,7 +403,13 @@ impl<'a> HEkkDual<'a> {
                 &[Arg::I(info.num_primal_infeasibilities as i64), Arg::F(info.max_primal_infeasibility), Arg::F(info.sum_primal_infeasibilities)],
             );
         }
-        let perturb_costs = !near_optimal;
+        // The carried state is already unperturbed and dual feasible.
+        // Begin phase 2 directly so a small bound move does not cause a
+        // new pricing pass and a full primal reconstruction before pivot 1.
+        self.prepared_first_rebuild = self.reuse_workspace
+            && std::mem::take(&mut self.ekk.prepared_node_phase2)
+            && dual_feasible_with_unperturbed_costs;
+        let perturb_costs = !near_optimal && !self.prepared_first_rebuild;
         if !perturb_costs {
             self.log_dev(HighsLogType::Detailed, "Near-optimal, so don't use cost perturbation\n", &[]);
         }
@@ -1002,17 +1059,26 @@ impl<'a> HEkkDual<'a> {
         if check_updated_objective_value {
             previous_dual_objective_value = self.ekk.info_.updated_dual_objective_value;
         }
-        self.ekk.compute_dual();
-        if self.ekk.info_.backtracking_ {
-            self.solve_phase = K_SOLVE_PHASE_UNKNOWN;
-            return;
+        let use_prepared = std::mem::take(&mut self.prepared_first_rebuild)
+            && !refactor_basis_matrix
+            && !self.ekk.info_.backtracking_
+            && self.solve_phase == K_SOLVE_PHASE2;
+        if use_prepared {
+            self.dual_infeas_count = 0;
+            self.ekk.node_reopt_stats.first_rebuilds_saved += 1;
+        } else {
+            self.ekk.compute_dual();
+            if self.ekk.info_.backtracking_ {
+                self.solve_phase = K_SOLVE_PHASE_UNKNOWN;
+                return;
+            }
+            self.timer_start(CORRECT_DUAL_CLOCK);
+            let mut count = 0;
+            self.correct_dual_infeasibilities(&mut count);
+            self.dual_infeas_count = count;
+            self.timer_stop(CORRECT_DUAL_CLOCK);
+            self.ekk.compute_primal();
         }
-        self.timer_start(CORRECT_DUAL_CLOCK);
-        let mut count = 0;
-        self.correct_dual_infeasibilities(&mut count);
-        self.dual_infeas_count = count;
-        self.timer_stop(CORRECT_DUAL_CLOCK);
-        self.ekk.compute_primal();
         self.timer_start(COLLECT_PR_IFS_CLOCK);
         self.dual_rhs.create_array_of_primal_infeasibilities(self.ekk);
         let col_aq_density = self.ekk.info_.col_aq_density;
@@ -1045,17 +1111,26 @@ impl<'a> HEkkDual<'a> {
             }
         }
         self.log_dev(HighsLogType::Detailed, "dual-cleanup-shift\n", &[]);
-        // Remove perturbation and don't permit further perturbation
-        self.ekk.initialise_cost(SimplexAlgorithm::Dual, K_SOLVE_PHASE_UNKNOWN, false);
+        // When the final rebuild already used original costs and bounds,
+        // its reduced costs are valid for the optimality check.
+        let info = &self.ekk.info_;
+        let reuse_prices = self.reuse_workspace && self.solve_phase == K_SOLVE_PHASE2
+            && self.ekk.status_.has_fresh_rebuild && !info.costs_shifted && !info.costs_perturbed
+            && !info.bounds_shifted && !info.bounds_perturbed;
+        if !reuse_prices {
+            self.ekk.initialise_cost(SimplexAlgorithm::Dual, K_SOLVE_PHASE_UNKNOWN, false);
+            self.ekk.initialise_bound(SimplexAlgorithm::Dual, self.solve_phase, false);
+        }
         self.ekk.info_.allow_cost_perturbation = false;
-        self.ekk.initialise_bound(SimplexAlgorithm::Dual, self.solve_phase, false);
         // (A copy of the duals for an analysis that is commented out.)
         let _original_work_dual = if self.ekk.opt().highs_debug_level > K_HIGHS_DEBUG_LEVEL_CHEAP as HighsInt {
             self.ekk.info_.work_dual_.clone()
         } else {
             Vec::new()
         };
-        self.ekk.compute_dual();
+        if !reuse_prices {
+            self.ekk.compute_dual();
+        }
         self.ekk.compute_simplex_dual_infeasible();
         self.dual_infeas_count = self.ekk.info_.num_dual_infeasibilities;
         self.ekk.compute_dual_objective_value(self.solve_phase);
@@ -1825,6 +1900,9 @@ impl<'a> HEkkDual<'a> {
     /// `initialiseDevexFramework()`: the reference set is the basic
     /// variables.
     pub fn initialise_devex_framework(&mut self) {
+        if self.ekk.node_reoptimization {
+            self.ekk.status_.has_dual_steepest_edge_weights = false;
+        }
         self.timer_start(DEVEX_IZ_CLOCK);
         let nt = u(self.solver_num_tot);
         self.ekk.info_.devex_index_.resize(nt, 0);

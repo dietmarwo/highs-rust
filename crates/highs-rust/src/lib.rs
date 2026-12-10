@@ -21,5 +21,6 @@ pub mod io;
 pub mod lp_data;
 pub mod model;
 pub mod parallel;
+pub mod presolve;
 pub mod simplex;
 pub mod util;

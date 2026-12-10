@@ -11,8 +11,8 @@
 //!   `callSolveLp`/`Mip`/`Qp`, `callRunPostsolve`,
 //!   `returnFromOptimizeModel`, `reportSolvedLpQpStats`, the thread
 //!   scheduler and profiling methods. The calls into later phases are
-//!   `cxx::ub::not_ported` stubs followed by an error return: the presolve
-//!   component and the postsolve stack (Phase 9), ICrash (9), the MIP
+//!   `cxx::ub::not_ported` stubs followed by an error return: the remaining
+//!   presolve and postsolve rules (Phase 9), ICrash crossover (10), the MIP
 //!   solver (11, through `solveMip`), the QP solvers (12 and 14, through
 //!   `solveQp`), a scheduler of more than one thread and the extras library
 //!   (15), and `setCallback` with a C callback (the C API, Phase 15).
@@ -124,9 +124,8 @@ use crate::simplex::simplex_const::K_NO_RAY_INDEX;
 use crate::util::hvector::HVector;
 use crate::model::highs_hessian_utils::ok_hessian_diagonal;
 use crate::parallel;
-use crate::simplex::simplex_const::{K_SIMPLEX_STRATEGY_CHOOSE, K_SIMPLEX_STRATEGY_PRIMAL};
+use crate::simplex::simplex_const::{K_SIMPLEX_STRATEGY_CHOOSE, K_SIMPLEX_STRATEGY_DUAL, K_SIMPLEX_STRATEGY_PRIMAL};
 use crate::util::highs_utils::fractionality;
-use crate::util::stringutil::{trim, K_DEFAULT_NON_CHARS};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
@@ -415,16 +414,6 @@ pub(crate) enum LpWhich {
     Reduced,
 }
 
-/// `parseICrashStrategy(strategy, icrash_strategy)` (presolve/ICrash.cpp,
-/// Phase 9): whether the strategy name, trimmed and in lower case, is one
-/// of the five. `lpICrash` decides its error return by it.
-fn parse_icrash_strategy(strategy: &str) -> bool {
-    let mut lower = strategy.as_bytes().to_vec();
-    trim(&mut lower, K_DEFAULT_NON_CHARS);
-    let lower: Vec<u8> = lower.iter().map(|c| c.to_ascii_lowercase()).collect();
-    matches!(&lower[..], b"penalty" | b"admm" | b"ica" | b"update_penalty" | b"update_admm")
-}
-
 /// Which model `writeLocalModel` writes: one of the object's own (whose
 /// `returnFromHighs` sees it as `model_`) or another one.
 pub enum LocalModel<'m> {
@@ -524,6 +513,7 @@ impl Highs {
 
     /// `clearSolver()`.
     pub fn clear_solver(&mut self) -> HighsStatus {
+        self.assessed_node_matrix_ = None;
         self.clear_derived_model_properties();
         self.invalidate_solver_data();
         self.ekk_instance_.clear();
@@ -559,7 +549,20 @@ impl Highs {
     }
 
     /// `setOptionValue(option, const bool value)`.
+    /// `rust_node_reoptimization` enables the Rust LP embedding extension.
     pub fn set_option_value_bool(&mut self, option: &str, value: bool) -> HighsStatus {
+        if option == "rust_node_reoptimization" {
+            self.rust_node_reoptimization_ = value;
+            self.assessed_node_matrix_ = None;
+            self.ekk_instance_.clear_node_bases();
+            return HighsStatus::Ok;
+        }
+        // A tree can tell the embedding that the next child shares the
+        // current basis with a queued sibling. Consume the hint once.
+        if option == "rust_node_keep_parent_basis" && self.rust_node_reoptimization_ {
+            self.ekk_instance_.keep_parent_basis = value;
+            return HighsStatus::Ok;
+        }
         let status = {
             let o = &mut *self.options_.borrow_mut();
             set_local_option_value_bool(&o.log_options, option, &mut o.s, value)
@@ -644,6 +647,9 @@ impl Highs {
 
     /// `resetOptions()`.
     pub fn reset_options(&mut self) -> HighsStatus {
+        self.rust_node_reoptimization_ = false;
+        self.assessed_node_matrix_ = None;
+        self.ekk_instance_.clear_node_bases();
         reset_local_options(&mut self.options_.borrow_mut().s);
         self.option_change_action()
     }
@@ -707,6 +713,15 @@ impl Highs {
 
     /// `getBoolOptionValues(option, current_value, default_value)`.
     pub fn get_bool_option_values(&self, option: &str, current_value: Option<&mut bool>, default_value: Option<&mut bool>) -> HighsStatus {
+        if option == "rust_node_reoptimization" {
+            if let Some(value) = current_value {
+                *value = self.rust_node_reoptimization_;
+            }
+            if let Some(value) = default_value {
+                *value = false;
+            }
+            return HighsStatus::Ok;
+        }
         let o = self.options_.borrow();
         match get_local_option_values(&o.log_options, option, &o.s, HighsOptionType::Bool) {
             Ok(OptionValues::Bool { current, default }) => {
@@ -902,6 +917,28 @@ impl Highs {
 
     /// `getInfoValue(info, HighsInt& value)`.
     pub fn get_info_value_int(&self, info: &str, value: &mut HighsInt) -> HighsStatus {
+        if self.rust_node_reoptimization_ {
+            let stats = &self.ekk_instance_.node_reopt_stats;
+            let count = match info {
+                "rust_node_primal_reuses" => Some(stats.primal_reuses),
+                "rust_node_dual_reuses" => Some(stats.dual_reuses),
+                "rust_node_primal_rebuilds" => Some(stats.primal_rebuilds),
+                "rust_node_dual_rebuilds" => Some(stats.dual_rebuilds),
+                "rust_node_delta_ftrans" => Some(stats.delta_ftrans),
+                "rust_node_sibling_restores" => Some(stats.sibling_restores),
+                "rust_node_first_rebuilds_saved" => Some(stats.first_rebuilds_saved),
+                "rust_node_edge_weight_btrans" => Some(stats.edge_weight_btrans),
+                "rust_node_factorizations" => Some(stats.factorizations),
+                "rust_node_prepared_snapshots" => Some(stats.prepared_snapshots),
+                "rust_node_factor_checks" => Some(stats.factor_checks),
+                "rust_node_factor_checks_reused" => Some(stats.factor_checks_reused),
+                _ => None,
+            };
+            if let Some(count) = count {
+                *value = HighsInt::try_from(count).unwrap_or(HighsInt::MAX);
+                return HighsStatus::Ok;
+            }
+        }
         self.log_header();
         let status =
             get_local_info_value_int(&self.options_.borrow().log_options, info.as_bytes(), self.info_.valid, &self.info_, value);
@@ -1936,9 +1973,32 @@ impl Highs {
         // excessive values, obtaining suggested values for
         // user_objective_scale and user_bound_scale
         self.model_.lp_.a_matrix_.ensure_colwise();
-        assess_excessive_objective_bound_scaling(&opt_rc.borrow(), &self.model_, &mut user_scale_data);
+        {
+            let options = opt_rc.borrow();
+            if options.log_options.output_flag() {
+                assess_excessive_objective_bound_scaling(&options, &self.model_, &mut user_scale_data);
+            }
+        }
 
-        status = self.model_.assess(&opt_rc.borrow());
+        {
+            let options = opt_rc.borrow();
+            let matrix_limits = self.node_matrix_limits(&options);
+            if self.assessed_node_matrix_.is_some() && self.assessed_node_matrix_ != matrix_limits {
+                self.ekk_instance_.invalidate_basis_matrix();
+            }
+            let reuse_assessment = self.ekk_instance_.status_.has_nla
+                && self.ekk_instance_.nla_lp_incumbent_
+                && matrix_limits.is_some()
+                && self.assessed_node_matrix_ == matrix_limits;
+            // The LP has already passed admission. The bound and cost
+            // mutation APIs assess each changed value before storing it.
+            // A matrix edit or different admission limits require a rescan.
+            if !reuse_assessment {
+                status = self.model_.assess(&options);
+            }
+            self.assessed_node_matrix_ = matrix_limits.filter(|_| status == HighsStatus::Ok);
+            self.ekk_instance_.node_reoptimization = self.assessed_node_matrix_.is_some();
+        }
         if status != HighsStatus::Ok {
             let text = self.highs_status_to_string(status);
             highs_log_user(
@@ -1987,6 +2047,32 @@ impl Highs {
         status
     }
 
+    fn node_matrix_limits(&self, options: &HighsOptions) -> Option<[u64; 7]> {
+        (self.rust_node_reoptimization_
+            && options.solver == K_SIMPLEX_STRING
+            && options.presolve == K_HIGHS_OFF_STRING
+            && options.threads == 1
+            && options.parallel == K_HIGHS_OFF_STRING
+            && options.simplex_strategy == K_SIMPLEX_STRATEGY_DUAL
+            && options.use_warm_start
+            && options.cost_scale_factor == 0
+            && options.user_objective_scale == 0
+            && options.user_bound_scale == 0
+            && !options.icrash
+            && !options.log_options.output_flag()
+            && !self.model_.lp_.has_infinite_cost_
+            && !self.model_.is_mip()
+            && !self.model_.is_qp()
+            && self.multi_linear_objective_.is_empty())
+        .then_some([
+            options.small_matrix_value.to_bits(), options.large_matrix_value.to_bits(),
+            options.simplex_scale_strategy as u64, options.factor_pivot_threshold.to_bits(),
+            options.factor_pivot_tolerance.to_bits(),
+            options.infinite_bound.to_bits(),
+            options.infinite_cost.to_bits(),
+        ])
+    }
+
     /// `optimizeHighs()`: level 1 of `Highs::run()`. Any "mods" are applied
     /// in `calledOptimizeModel()`, since they depend on the objective of
     /// each optimization.
@@ -2016,9 +2102,15 @@ impl Highs {
         }
 
         let already_profiling = self.profiling_.is_some();
-        let profiling = Rc::new(RefCell::new(HighsProfiling::default()));
         if !already_profiling {
-            self.initialize_profiling(Some(profiling));
+            let profiling = Rc::new(RefCell::new(HighsProfiling::default()));
+            if self.ekk_instance_.node_reoptimization && self.options_.borrow().log_dev_level.get() == 0 {
+                // The run and limit clocks use HighsTimer. This optional
+                // record only supplies development-level profiling output.
+                self.set_profiling(profiling);
+            } else {
+                self.initialize_profiling(Some(profiling));
+            }
         }
         let status = self.optimize_model_try_catch();
         if !already_profiling {
@@ -2458,23 +2550,31 @@ impl Highs {
         false
     }
 
-    /// `lpICrash()`. `parseICrashStrategy` (presolve/ICrash.cpp) decides
-    /// the error return and is ported here; `callICrash` and the crossover
-    /// that follows it are Phases 9 and 10.
+    /// `lpICrash()`. The crash point is available before IPX crossover.
     pub(crate) fn lp_icrash(&mut self) -> HighsStatus {
-        let opt_rc = self.options_.clone();
-        let strategy_ok = parse_icrash_strategy(&opt_rc.borrow().icrash_strategy);
-        if !strategy_ok {
-            highs_log_user(&opt_rc.borrow().log_options, HighsLogType::Error, "ICrash error: unknown strategy.\n", &[]);
+        use crate::presolve::icrash::{call_icrash, ICrashOptions, ICrashStrategy};
+        let o = self.options_.borrow();
+        let Some(strategy) = ICrashStrategy::parse(&o.icrash_strategy) else {
+            highs_log_user(&o.log_options, HighsLogType::Error, "ICrash error: unknown strategy.\n", &[]);
             return HighsStatus::Error;
+        };
+        let crash_options = ICrashOptions {
+            dualize: o.icrash_dualize,
+            strategy,
+            starting_weight: o.icrash_starting_weight,
+            iterations: o.icrash_iterations,
+            approximate_minimization_iterations: o.icrash_approx_iter,
+            exact: o.icrash_exact,
+            breakpoints: o.icrash_breakpoints,
+            log_options: &o.log_options,
+        };
+        let status = call_icrash(&self.model_.lp_, &crash_options, &mut self.icrash_info_);
+        if status != HighsStatus::Ok {
+            return status;
         }
-        // ICrashOptions icrash_options{...};
-        // HighsStatus icrash_status = callICrash(model_.lp_, icrash_options,
-        // icrash_info_);
-        ub::not_ported("callICrash (Phase 9)");
+        self.solution_.col_value.clone_from(&self.icrash_info_.x_values);
+        ub::not_ported("ICrashX::callCrossover (Phase 10)");
         HighsStatus::Error
-        // (then solution_.col_value = icrash_info_.x_values, callCrossover
-        // (Phase 10), its log line, and kOk)
     }
 
     /// `lpUsePresolve(context, lp, lp_solve_msg)` for the incumbent LP:
@@ -3028,10 +3128,12 @@ impl Highs {
     /// `lpReportTimes(lp_state)`. Every line but the "Postsolve" one prints
     /// wall-clock times, and whether a line is printed depends on them.
     pub(crate) fn lp_report_times(&self, lp_state: &LpState) {
-        let solve_time = self.timer_.borrow().read(0) - lp_state.initial_time;
-
         let o = self.options_.borrow();
         let log_options = &o.log_options;
+        if !log_options.output_flag() {
+            return;
+        }
+        let solve_time = self.timer_.borrow().read(0) - lp_state.initial_time;
         let info = HighsLogType::Info;
         if lp_state.postsolve_iteration_count < 0 {
             highs_log_dev(log_options, info, "Postsolve  : \n", &[]);
@@ -3991,7 +4093,14 @@ impl Highs {
                 ],
             );
         }
-        self.new_highs_basis();
+        let options = opt_rc.borrow();
+        let limits = self.node_matrix_limits(&options);
+        if !basis.alien && limits.is_some() && self.assessed_node_matrix_ == limits {
+            self.ekk_instance_.set_node_basis(&self.model_.lp_, basis, options.simplex_dual_edge_weight_strategy);
+        } else {
+            self.ekk_instance_.clear_node_bases();
+            self.new_highs_basis();
+        }
         HighsStatus::Ok
     }
 
@@ -5271,9 +5380,8 @@ impl Highs {
 
     /// `runPresolve(presolve, lp, force_lp_presolve, force_presolve)` with
     /// `presolve_` and the incumbent LP (the only arguments it is called
-    /// with in the LP driver). Ported up to the calls into the presolve
-    /// component (`init` and `run`, Phase 9) and into the MIP presolve
-    /// (Phase 11).
+    /// with in the LP driver). The Phase 9 LP dispatcher rejects cases that
+    /// require unavailable passes. MIP presolve requires Phase 11.
     pub(crate) fn run_presolve(&mut self, force_lp_presolve: bool, force_presolve: bool) -> HighsPresolveStatus {
         let opt_rc = self.options_.clone();
         // (lp is not the presolve's reduced LP: asserted)
@@ -5329,8 +5437,11 @@ impl Highs {
             presolve_return_status = HighsPresolveStatus::NullError;
             self.presolve_.presolve_status_ = presolve_return_status;
         } else {
-            // Use presolve for LP: presolve.init(lp, timer_)
-            ub::not_ported("PresolveComponent::init and run (Phase 9)");
+            // LP presolve also accepts an explicit relaxation of a MIP.
+            // Only the reduced model loses the incumbent's integer domains.
+            let relaxed_mip = self.model_.lp_.is_mip();
+            self.presolve_.data_.reduced_lp_ = self.model_.lp_.clone();
+            self.presolve_.data_.reduced_lp_.integrality_.clear();
             {
                 let o = opt_rc.borrow();
                 if o.time_limit > 0.0 && o.time_limit < K_HIGHS_INF {
@@ -5354,8 +5465,16 @@ impl Highs {
                     );
                 }
             }
-            // presolve_return_status = presolve.run();
-            presolve_return_status = HighsPresolveStatus::NullError;
+            let timer = &self.timer_;
+            presolve_return_status = crate::presolve::h_presolve::presolve_lp(
+                &mut self.presolve_.data_,
+                &opt_rc.borrow(),
+                || timer.borrow().read(0),
+            );
+            if relaxed_mip {
+                let lp = &mut self.presolve_.data_.reduced_lp_;
+                lp.integrality_.resize(lp.num_col_ as usize, HighsVarType::Continuous);
+            }
             self.presolve_.presolve_status_ = presolve_return_status;
             // Report reductions here to avoid duplicate reporting in
             // Highs::presolve
@@ -5408,10 +5527,28 @@ impl Highs {
         if !have_primal_solution {
             return HighsPostsolveStatus::NoPrimalSolutionError;
         }
-        // presolve.data_.postSolveStack.undo(options_, recovered_solution_,
-        // recovered_basis_, 0, report_3040_col)
-        ub::not_ported("HighsPostsolveStack::undo (Phase 9)");
-        HighsPostsolveStatus::NoPrimalSolutionError
+        let data = &mut self.presolve_.data_;
+        let stack = &data.post_solve_stack;
+        let Some(reductions) = &stack.initial_sweep else {
+            ub::not_ported("HighsPostsolveStack::undo (Phase 9)");
+            return HighsPostsolveStatus::NoPrimalSolutionError;
+        };
+        let have_dual_solution = data.recovered_solution_.dual_valid;
+        let have_basis = data.recovered_basis_.valid;
+        // R10: `EqualityRowAddition(s)::undo` only `assert(!basis.valid)`.
+        // Presolve adds equations only when no basis postsolve is
+        // expected, but a caller may still pass a basis; the reference
+        // (NDEBUG) then carries on, and so does the port.
+        crate::presolve::initial_sweep::undo(
+            &self.model_.lp_,
+            &self.options_.borrow(),
+            &stack.orig_col_index,
+            &stack.orig_row_index,
+            reductions,
+            &mut data.recovered_solution_,
+            &mut data.recovered_basis_,
+        );
+        self.run_postsolve_after_undo(have_dual_solution, have_basis)
     }
 
     /// The rest of `runPostsolve(presolve, lp)` after the postsolve stack's

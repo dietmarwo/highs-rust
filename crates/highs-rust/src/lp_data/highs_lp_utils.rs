@@ -78,9 +78,7 @@ pub fn assess_lp(lp: &mut HighsLp, options: &HighsOptions) -> HighsStatus {
         if return_status == HighsStatus::Error {
             return return_status;
         }
-        let integrality = if lp.is_mip() { Some(lp.integrality_.clone()) } else { None };
-        let names = lp.col_names_.clone();
-        let stale = lp.col_names_.is_empty() && lp.col_names_.capacity() > 0;
+        let integrality = lp.is_mip().then_some(lp.integrality_.as_slice());
         let call_status = assess_bounds(
             options,
             b"Col",
@@ -89,8 +87,8 @@ pub fn assess_lp(lp: &mut HighsLp, options: &HighsOptions) -> HighsStatus {
             &mut lp.col_lower_,
             &mut lp.col_upper_,
             options.infinite_bound,
-            integrality.as_deref(),
-            if stale { Some(&[]) } else { names_of(&names) },
+            integrality,
+            names_data(&lp.col_names_),
         );
         return_status = interpret_call_status(log_options, call_status, return_status, "assessBounds");
         if return_status == HighsStatus::Error {
@@ -99,8 +97,6 @@ pub fn assess_lp(lp: &mut HighsLp, options: &HighsOptions) -> HighsStatus {
     }
     if lp.num_row_ != 0 {
         let ic = full_interval(lp.num_row_);
-        let names = lp.row_names_.clone();
-        let stale = lp.row_names_.is_empty() && lp.row_names_.capacity() > 0;
         let call_status = assess_bounds(
             options,
             b"Row",
@@ -110,7 +106,7 @@ pub fn assess_lp(lp: &mut HighsLp, options: &HighsOptions) -> HighsStatus {
             &mut lp.row_upper_,
             options.infinite_bound,
             None,
-            if stale { Some(&[]) } else { names_of(&names) },
+            names_data(&lp.row_names_),
         );
         return_status = interpret_call_status(log_options, call_status, return_status, "assessBounds");
         if return_status == HighsStatus::Error {
@@ -120,17 +116,13 @@ pub fn assess_lp(lp: &mut HighsLp, options: &HighsOptions) -> HighsStatus {
     if lp.num_col_ == 0 {
         return return_status;
     }
-    let (col_stale, row_stale) =
-        (names_data(&lp.col_names_).is_some_and(|n| n.is_empty()), names_data(&lp.row_names_).is_some_and(|n| n.is_empty()));
-    let col_names = lp.col_names_.clone();
-    let row_names = lp.row_names_.clone();
     let call_status = lp.a_matrix_.assess(
         log_options,
         options.small_matrix_value,
         options.large_matrix_value,
         false,
-        if col_stale { Some(&[]) } else { names_of(&col_names) },
-        if row_stale { Some(&[]) } else { names_of(&row_names) },
+        names_data(&lp.col_names_),
+        names_data(&lp.row_names_),
     );
     return_status = interpret_call_status(log_options, call_status, return_status, "assessMatrix");
     if return_status == HighsStatus::Error {

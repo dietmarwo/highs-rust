@@ -14,7 +14,7 @@ An exact, layer-by-layer Rust port of the [HiGHS](https://github.com/ERGO-Code/H
 - [LOG-phase8.md](LOG-phase8.md): work log for Phase 8
 - [LOG.md](LOG.md): what was done, with results
 
-**Status:** Phases 1–8 of 15 are done. The port solves LPs with the simplex solver through the `Highs` class and the `highs` program; presolve is next.
+**Status:** Phases 1–8 of 15 are done. The port solves LPs with simplex through the `Highs` class and the `highs` program. Phase 9 is in progress.
 
 - **Phases 1–4:** the scalar kernels, every container and sort, options and logging, and all of HiGHS's file I/O. That covers both MPS readers, the LP reader, both writers, the reader dispatch, matrix pictures and compressed input (cargo feature `zlib`).
 - **Phase 5:** the data model and the LP and model utilities.
@@ -39,7 +39,21 @@ An exact, layer-by-layer Rust port of the [HiGHS](https://github.com/ERGO-Code/H
   - The model-change API: add, delete, change, scale and get for columns, rows and coefficients, with re-solves from the modified basis.
   - The basis and analysis API: basis inverse rows and columns, basis solves, reduced rows and columns, the condition number, rays, ranging, the standard form and fixed LPs, IIS, feasibility relaxation, ill-conditioning and multi-objective optimisation.
   - The `highs` command-line program (crate `highs-cli`), with a small parser in place of CLI11.
-  - Calls into presolve, the interior point solvers, PDLP, MIP and QP are stubs until their phases: the gates run with `presolve = off` and `threads = 1`.
+- **Phase 9:** The LP presolve driver covers the initial sweep,
+  forcing and singleton rows, fixed and empty columns, primal and dual
+  implied bounds, doubleton elimination, dual fixing, column stuffing,
+  zero-cost singletons, free-column substitution, aggregation, parallel
+  rows and columns, and dependent equations. The nonbasis path also
+  supports sparsification and nearly parallel equation additions, with
+  primal and dual recovery. The Phase 9a oracle compares the ordered
+  reduction IDs, reduced LP, postsolve and simplex solve against the
+  pinned C++ library. Explicit continuous relaxation of integer models
+  uses the same LP rules. MIP presolve and ICrash basis recovery remain
+  open. ICrash can produce the crash point and iteration trace.
+  Unlike Phases 1–8, the 9a presolve is not yet a function-by-function
+  port (rule R1): it rebuilds the LP rules in segments and keeps the
+  postsolve stack as a Rust list of reductions. Its results are gated
+  bitwise; see the completion plan.
 
 All of it is gated against the reference library; see the work logs above. Upstream bug reports found on the way are drafted in `docs/upstream/`.
 

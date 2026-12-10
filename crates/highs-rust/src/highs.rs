@@ -47,7 +47,8 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 
 pub use crate::lp_data::highs_iis::{HighsIis, HighsIisInfo};
-pub use placeholders::{HighsPostsolveStack, ICrashInfo, PresolveComponent, PresolveComponentData, PresolveComponentInfo};
+pub use crate::presolve::icrash::ICrashInfo;
+pub use placeholders::{HighsPostsolveStack, PresolveComponent, PresolveComponentData, PresolveComponentInfo};
 
 // ---------------------------------------------------------------------------
 // Version (lp_data/Highs.cpp; the values are those of the reference build's
@@ -108,13 +109,12 @@ pub mod placeholders {
     use crate::lp_data::hstruct::{HighsBasis, HighsPresolveLog, HighsSolution};
     use crate::util::highs_int::HighsInt;
 
-    /// Placeholder (Phase 9) for `presolve::HighsPostsolveStack`: the two
-    /// index vectors that `Highs::getPresolveOrig{Cols,Rows}Index` return.
-    /// A default-constructed stack has them empty.
+    /// Initial-sweep subset of `presolve::HighsPostsolveStack`.
     #[derive(Clone, Debug, Default)]
     pub struct HighsPostsolveStack {
         pub orig_col_index: Vec<HighsInt>,
         pub orig_row_index: Vec<HighsInt>,
+        pub(crate) initial_sweep: Option<Vec<crate::presolve::initial_sweep::Reduction>>,
     }
 
     impl HighsPostsolveStack {
@@ -199,25 +199,7 @@ pub mod placeholders {
         }
     }
 
-    /// Placeholder (Phase 9) for `ICrashIterationDetails`: only counted.
-    #[derive(Clone, Debug, Default)]
-    pub struct ICrashIterationDetails;
-
-    /// Placeholder (Phase 9) for `ICrashInfo`. The original's scalars have
-    /// no initialisers (indeterminate in a `Highs` object); here they are
-    /// zero, as in zero-filled memory.
-    #[derive(Clone, Debug, Default)]
-    pub struct ICrashInfo {
-        pub num_iterations: i32,
-        pub final_lp_objective: f64,
-        pub final_quadratic_objective: f64,
-        pub final_residual_norm_2: f64,
-        pub starting_weight: f64,
-        pub final_weight: f64,
-        pub details: Vec<ICrashIterationDetails>,
-        pub x_values: Vec<f64>,
-        pub total_time: f64,
-    }
+    pub use crate::presolve::icrash::{ICrashInfo, ICrashIterationDetails};
 }
 
 // ---------------------------------------------------------------------------
@@ -253,6 +235,8 @@ pub struct Highs {
     pub(crate) standard_form_matrix_: HighsSparseMatrix,
 
     pub(crate) ekk_instance_: HEkk,
+    pub(crate) rust_node_reoptimization_: bool,
+    pub(crate) assessed_node_matrix_: Option<[u64; 7]>,
 
     pub(crate) presolve_log_: HighsPresolveLog,
 
@@ -309,6 +293,8 @@ impl Highs {
             standard_form_rhs_: Vec::new(),
             standard_form_matrix_: HighsSparseMatrix::new(),
             ekk_instance_: HEkk::new(),
+            rust_node_reoptimization_: false,
+            assessed_node_matrix_: None,
             presolve_log_: HighsPresolveLog::default(),
             profiling_: None,
             max_threads_: 0,
@@ -430,6 +416,14 @@ impl Highs {
     /// `getPresolveLog()`.
     pub fn get_presolve_log(&self) -> &HighsPresolveLog {
         &self.presolve_log_
+    }
+
+    /// Ordered LP postsolve records for differential tests. Each vector
+    /// contains the reference reduction tag and its original row/column IDs.
+    #[doc(hidden)]
+    pub fn get_presolve_reduction_trace(&self) -> impl Iterator<Item = Vec<HighsInt>> + '_ {
+        self.presolve_.data_.post_solve_stack.initial_sweep.iter().flatten()
+            .map(crate::presolve::initial_sweep::Reduction::trace)
     }
 
     /// `getPresolveOrigColsIndex()`.
