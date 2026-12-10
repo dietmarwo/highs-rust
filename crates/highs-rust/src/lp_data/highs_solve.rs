@@ -14,8 +14,7 @@
 //! - `solveLpHipo` (Phase 14), `solveLpIpx` (Phase 10), `solveLpCupdlp` and
 //!   `solveLpHiPdlp` (Phase 13) in `solveLp`;
 //! - `solveQpHipo` (Phase 14) and `solveQpAsm` (Phase 12) in `solveQp`;
-//! - the construction of `HighsMipSolver` (Phase 11) in `solveMip`, which
-//!   returns `HighsStatus::Error` after it: what follows reads the solver.
+//! - the root and tree of `HighsMipSolver` (Phase 11) in `solveMip`.
 //!
 //! # Differences in form (not in behaviour)
 //!
@@ -1282,8 +1281,8 @@ pub fn check_optimality(solver_type: &str, options: &HighsOptions, info: &HighsI
     HighsStatus::Error
 }
 
-/// `solveMip(solver_object, message)`, up to the construction of the MIP
-/// solver (Phase 11), after which it returns `HighsStatus::Error`.
+/// `solveMip(solver_object, message)`. The admitted presolve-only route
+/// checks the lifted solution against the incumbent model.
 ///
 /// Domain (asserted): the matrix is not row-wise.
 pub fn solve_mip(solver_object: &mut HighsMipSolverObject, _message: &str) -> HighsStatus {
@@ -1299,13 +1298,12 @@ pub fn solve_mip(solver_object: &mut HighsMipSolverObject, _message: &str) -> Hi
         let primal_feasibility_tolerance = options_rc.borrow().primal_feasibility_tolerance;
         use_lp = without_semi_variables(solver_object.lp_, solver_object.solution_, primal_feasibility_tolerance);
     }
-    let _mip: &HighsLp = if has_semi_variables { &use_lp } else { solver_object.lp_ };
+    let mip: &HighsLp = if has_semi_variables { &use_lp } else { solver_object.lp_ };
     // For issue-3726-mip unit test, the following lines ensure that solving
     // the MIP yields HighsModelStatus::kOptimal with objective of 13, but
     // without them it yields HighsModelStatus::kInfeasible
     {
-        let mut options = options_rc.borrow_mut();
-        let _objective_bound = options.objective_bound;
+        let options = options_rc.borrow();
         if options.objective_bound < K_HIGHS_INF {
             highs_log_user(
                 &options.log_options,
@@ -1319,10 +1317,83 @@ pub fn solve_mip(solver_object: &mut HighsMipSolverObject, _message: &str) -> Hi
                 "Resetting the objective_bound value of %g to the default of %g for the duration of the MIP solve\n",
                 &[Arg::F(options.objective_bound), Arg::F(K_HIGHS_INF)],
             );
-            options.objective_bound = K_HIGHS_INF;
         }
     }
-    // HighsMipSolver solver(callback, options, mip, solution);
+    if !has_semi_variables
+        && !solver_object.solution_.value_valid
+        && !(K_CALLBACK_MIP_SOLUTION..=K_CALLBACK_MIP_USER_SOLUTION)
+            .any(|kind| solver_object.callback_.borrow().callback_active(kind))
+    {
+        let mut options = options_rc.borrow().clone();
+        options.objective_bound = K_HIGHS_INF;
+        let mut data = crate::highs::PresolveComponentData::default();
+        let timer = &solver_object.timer_;
+        let started_at = timer.borrow().read(0);
+        let status = crate::presolve::h_presolve::presolve_mip(
+            &mut data, mip, &options, || timer.borrow().read(0) - started_at,
+        );
+        if status == HighsPresolveStatus::ReducedToEmpty && data.reduced_lp_.num_row_ == 0 {
+            let stack = &data.post_solve_stack;
+            let reductions = stack.initial_sweep.as_deref().expect("completed presolve");
+            let mut solution = HighsSolution::default();
+            crate::presolve::initial_sweep::undo(
+                mip, &options, &stack.orig_col_index, &stack.orig_row_index,
+                reductions, &mut solution, &mut HighsBasis::default(),
+            );
+            let result = finish_mip_reduced_to_empty(
+                mip, &mut options, &mut solution, solver_object.highs_info_,
+                &mut solver_object.model_status_,
+            );
+            *solver_object.solution_ = solution;
+            return result;
+        }
+    }
     ub::not_ported("HighsMipSolver (Phase 11)");
     HighsStatus::Error
+}
+
+fn finish_mip_reduced_to_empty(
+    model: &HighsLp,
+    options: &mut HighsOptions,
+    solution: &mut HighsSolution,
+    info: &mut HighsInfo,
+    status: &mut HighsModelStatus,
+) -> HighsStatus {
+    model.a_matrix_.product_quad(&mut solution.row_value, &solution.col_value, -1);
+    let mut integrality_violation: f64 = 0.0;
+    for (col, &value) in solution.col_value.iter().enumerate() {
+        if model.integrality_[col] != HighsVarType::Continuous {
+            integrality_violation =
+                integrality_violation.max(crate::util::highs_utils::fractionality(value).0);
+        }
+    }
+    let objective = crate::lp_data::highs_solution::compute_objective_value(model, solution);
+    if !objective.is_finite()
+        || !solution.col_value.iter().chain(&solution.row_value).all(|x| x.is_finite())
+        || integrality_violation > options.mip_feasibility_tolerance
+    {
+        solution.clear();
+        *status = HighsModelStatus::SolveError;
+        return HighsStatus::Error;
+    }
+    solution.value_valid = true;
+    options.primal_feasibility_tolerance = options.mip_feasibility_tolerance;
+    crate::lp_data::highs_solution::get_lp_kkt_failures(
+        options, model, solution, &HighsBasis::default(), info, None, true,
+    );
+    *status = HighsModelStatus::Optimal;
+    let call_status = check_optimality("MIP", options, info, status);
+    if call_status == HighsStatus::Error {
+        solution.clear();
+        return call_status;
+    }
+    info.objective_function_value = objective;
+    info.mip_dual_bound = objective;
+    info.mip_gap = 0.0;
+    info.mip_node_count = 0;
+    info.max_integrality_violation = integrality_violation;
+    info.primal_dual_integral = 0.0;
+    info.simplex_iteration_count = 0;
+    info.valid = true;
+    HighsStatus::Ok
 }

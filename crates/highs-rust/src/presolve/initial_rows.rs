@@ -3,7 +3,9 @@
 
 use super::doubleton::{project, Doubleton, Term};
 use super::h_presolve::{presolve_light, presolve_needs_dual};
-use super::initial_sweep::{empty_col, retain, rule_enabled, singleton_bounds, Reduction};
+use super::initial_sweep::{
+    empty_col, retain, rule_enabled, singleton_bounds_with_integrality, Reduction,
+};
 use super::matrix::PresolveMatrix;
 use super::substitution::{FreeColumn, ZeroCostSingleton};
 use crate::lp_data::hconst::{
@@ -14,7 +16,7 @@ use crate::lp_data::hconst::{
     K_PRESOLVE_RULE_REDUNDANT_ROW, K_PRESOLVE_RULE_SINGLETON_ROW,
 };
 use crate::lp_data::hconst::{
-    K_PRESOLVE_RULE_FREE_COL_SUBSTITUTION, K_PRESOLVE_RULE_ZERO_COST_SINGLETON,
+    HighsVarType, K_PRESOLVE_RULE_FREE_COL_SUBSTITUTION, K_PRESOLVE_RULE_ZERO_COST_SINGLETON,
 };
 use crate::lp_data::highs_lp::HighsLp;
 use crate::lp_data::highs_options::{may_require_basis_postsolve, HighsOptions};
@@ -113,6 +115,27 @@ pub(super) fn initial_rows(
     }
 }
 
+/// Supported prefix of HPresolve::initialRowAndColPresolve for a MIP.
+/// Stop at the first missing MIP-specific pass, keeping that model outside
+/// the admitted path until the pass is available.
+pub(super) fn initial_mip_rows(
+    lp: &mut HighsLp,
+    options: &HighsOptions,
+    columns: &mut Vec<HighsInt>,
+    rows: &mut Vec<HighsInt>,
+    reductions: &mut Vec<Reduction>,
+    log: &mut [HighsPresolveRuleLog],
+    stop: impl Fn(usize) -> bool,
+) -> Status {
+    let mut scan = RowScan::new(lp, columns, rows, options, log);
+    match scan.run_mip_prefix(&stop) {
+        Visit::Unsupported => Status::NullError,
+        Visit::Infeasible => Status::Infeasible,
+        Visit::Unbounded => Status::UnboundedOrInfeasible,
+        Visit::Continue | Visit::Stopped => scan.finish().apply(lp, columns, rows, reductions, log).0,
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Visit {
     Continue,
@@ -127,6 +150,7 @@ struct RowScan<'a> {
     columns: &'a [HighsInt],
     rows: &'a [HighsInt],
     options: &'a HighsOptions,
+    mip: bool,
     matrix: PresolveMatrix,
     row_sizes: Vec<usize>,
     col_sizes: Vec<usize>,
@@ -178,6 +202,7 @@ impl<'a> RowScan<'a> {
             columns,
             rows,
             options,
+            mip: input.is_mip(),
             matrix: PresolveMatrix::new(input),
             row_sizes: vec![0; rows.len()],
             col_sizes: vec![0; columns.len()],
@@ -248,6 +273,50 @@ impl<'a> RowScan<'a> {
             }
         }
         scan
+    }
+
+    fn primal_tolerance(&self) -> f64 {
+        if self.mip {
+            self.options.mip_feasibility_tolerance
+        } else {
+            self.options.primal_feasibility_tolerance
+        }
+    }
+
+    fn run_mip_prefix(&mut self, stop: &impl Fn(usize) -> bool) -> Visit {
+        for row in 0..self.rows.len() {
+            if !self.deleted_rows[row] {
+                let result = self.visit(row, stop, true);
+                if result != Visit::Continue {
+                    return result;
+                }
+                self.row_in_queue[row] = self.deleted_rows[row];
+            }
+        }
+        let rules = ColumnRules::new(self.options);
+        for col in 0..self.columns.len() {
+            if !self.deleted_cols[col] {
+                let result = self.visit_column(col, &rules, stop);
+                if result != Visit::Continue {
+                    return result;
+                }
+            }
+        }
+        // Once all columns have been removed, changed rows can only be
+        // empty. The fast loop checks them in singleton/changed-row order.
+        let result = self.drain_singletons(stop, true);
+        if result != Visit::Continue {
+            return result;
+        }
+        for row in std::mem::take(&mut self.changed_rows) {
+            if !self.deleted_rows[row] {
+                let result = self.visit(row, stop, true);
+                if result != Visit::Continue {
+                    return result;
+                }
+            }
+        }
+        self.check(stop)
     }
 
     fn run(
@@ -396,10 +465,10 @@ impl<'a> RowScan<'a> {
     }
 
     fn visit(&mut self, row: usize, stop: &impl Fn(usize) -> bool, log: bool) -> Visit {
-        let tol = self.options.primal_feasibility_tolerance;
+        let tol = self.primal_tolerance();
         let (lo, hi) = (self.row_lower[row], self.row_upper[row]);
-        let lower = self.bounds.get_sum_lower(row as HighsInt, 0.0);
-        let upper = self.bounds.get_sum_upper(row as HighsInt, 0.0);
+        let mut lower = self.bounds.get_sum_lower(row as HighsInt, 0.0);
+        let mut upper = self.bounds.get_sum_upper(row as HighsInt, 0.0);
         if lower > hi + tol || upper < lo - tol {
             return Visit::Infeasible;
         }
@@ -408,6 +477,14 @@ impl<'a> RowScan<'a> {
             || (hi == INF && self.dual.upper[row] < -dual_tol)
         {
             return Visit::Unbounded;
+        }
+        if self.mip && self.row_sizes[row] > 1 && (lower < lo - tol || upper > hi + tol) {
+            let result = self.fix_mip_unit_range_columns(row);
+            if result != Visit::Continue {
+                return result;
+            }
+            lower = self.bounds.get_sum_lower(row as HighsInt, 0.0);
+            upper = self.bounds.get_sum_upper(row as HighsInt, 0.0);
         }
         let before = (self.removed_rows, self.removed_cols);
         let rule;
@@ -426,6 +503,8 @@ impl<'a> RowScan<'a> {
                 row: self.rows[row] as usize,
             });
             result = self.check(stop);
+        } else if self.mip {
+            return Visit::Unsupported;
         } else {
             if lo != hi {
                 if self.dual.lower[row] > dual_tol {
@@ -469,6 +548,48 @@ impl<'a> RowScan<'a> {
             entry.col_removed += self.removed_cols - before.1;
         }
         result
+    }
+
+    fn fix_mip_unit_range_columns(&mut self, row: usize) -> Visit {
+        let terms: Vec<_> = self.matrix.row_preorder(row).map(|a| (a.index as usize, a.value)).collect();
+        let tol = self.primal_tolerance();
+        for (col, coef) in terms {
+            if self.input.integrality_[col] == HighsVarType::Continuous {
+                continue;
+            }
+            if self.col_upper[col] != self.col_lower[col] + 1.0 {
+                continue;
+            }
+            for direction in [1.0, -1.0] {
+                let offset = coef.abs() * (HighsCDouble::new(self.col_upper[col]) - HighsCDouble::new(self.col_lower[col]));
+                let (activity, bound) = if direction > 0.0 {
+                    (self.bounds.get_sum_upper_orig(row as HighsInt, -offset), self.row_lower[row])
+                } else {
+                    (self.bounds.get_sum_lower_orig(row as HighsInt, offset), self.row_upper[row])
+                };
+                if direction * activity >= direction * bound - tol {
+                    continue;
+                }
+                let update = if direction * coef > 0.0 {
+                    let new = (self.col_lower[col] + 1.0 - tol).ceil();
+                    if new == self.col_lower[col] {
+                        continue;
+                    }
+                    SumUpdate::Lower(std::mem::replace(&mut self.col_lower[col], new))
+                } else {
+                    let new = (self.col_upper[col] - 1.0 + tol).floor();
+                    if new == self.col_upper[col] {
+                        continue;
+                    }
+                    SumUpdate::Upper(std::mem::replace(&mut self.col_upper[col], new))
+                };
+                if self.col_upper[col] - self.col_lower[col] < -tol {
+                    return Visit::Infeasible;
+                }
+                self.update_changed_bound(col, update);
+            }
+        }
+        Visit::Continue
     }
 
     fn check(&self, stop: &impl Fn(usize) -> bool) -> Visit {
@@ -715,13 +836,15 @@ impl<'a> RowScan<'a> {
         let original_row = self.rows[row] as usize;
         self.mark_row_deleted(row);
         self.unlink(slot);
-        let (lb, ub, lower, upper) = match singleton_bounds(
+        let integral = self.mip && self.input.integrality_[col] != HighsVarType::Continuous;
+        let (lb, ub, lower, upper) = match singleton_bounds_with_integrality(
             value,
             self.row_lower[row],
             self.row_upper[row],
             self.col_lower[col],
             self.col_upper[col],
-            self.options.primal_feasibility_tolerance,
+            self.primal_tolerance(),
+            integral,
         ) {
             Ok(Some(bounds)) => bounds,
             Ok(None) => {
@@ -1121,6 +1244,9 @@ impl<'a> RowScan<'a> {
         }
         for values in [&mut lp.row_lower_, &mut lp.row_upper_] {
             retain(values, &keep_rows);
+        }
+        if self.mip {
+            retain(&mut lp.integrality_, &keep_cols);
         }
         if !lp.col_names_.is_empty() {
             retain(&mut lp.col_names_, &keep_cols);

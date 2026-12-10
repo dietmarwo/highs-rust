@@ -362,11 +362,12 @@ impl<'a> HEkkDual<'a> {
         }
         // The serial node entry already computed unperturbed duals for
         // this factor and objective. No basis or cost changed on entry.
-        if !std::mem::take(&mut self.prepared_duals) {
+        let prepared_duals = std::mem::take(&mut self.prepared_duals);
+        if !prepared_duals {
             self.ekk.initialise_cost(SimplexAlgorithm::Dual, K_SOLVE_PHASE_UNKNOWN, false);
             self.ekk.compute_dual();
+            self.ekk.compute_simplex_dual_infeasible();
         }
-        self.ekk.compute_simplex_dual_infeasible();
         let dual_feasible_with_unperturbed_costs = self.ekk.info_.num_dual_infeasibilities == 0;
         let dual_feasibility_tolerance = self.ekk.opt().dual_feasibility_tolerance;
         self.force_phase2 =
@@ -413,7 +414,9 @@ impl<'a> HEkkDual<'a> {
         if !perturb_costs {
             self.log_dev(HighsLogType::Detailed, "Near-optimal, so don't use cost perturbation\n", &[]);
         }
-        self.ekk.initialise_cost(SimplexAlgorithm::Dual, K_SOLVE_PHASE_UNKNOWN, perturb_costs);
+        if perturb_costs || !prepared_duals {
+            self.ekk.initialise_cost(SimplexAlgorithm::Dual, K_SOLVE_PHASE_UNKNOWN, perturb_costs);
+        }
         // First point at which a non-error return can occur
         if self.ekk.bailout() {
             return self.ekk.return_from_solve(HighsStatus::Warning);
@@ -985,6 +988,16 @@ impl<'a> HEkkDual<'a> {
             if self.ekk.solve_bailout_ {
                 break;
             }
+            if self.rebuild_reason == K_REBUILD_REASON_POSSIBLY_OPTIMAL
+                && !self.ekk.status_.has_fresh_rebuild
+                && self.try_certify_node_optimum()
+            {
+                if !self.ekk.bailout() {
+                    self.ekk.status_.has_fresh_rebuild = true;
+                    self.ekk.reset_synthetic_clock();
+                }
+                break;
+            }
             let finished = self.ekk.status_.has_fresh_rebuild && !self.ekk.rebuild_refactor(self.rebuild_reason);
             if finished && self.ekk.taboo_bad_basis_change() {
                 self.solve_phase = K_SOLVE_PHASE_TABOO_BASIS;
@@ -1033,6 +1046,109 @@ impl<'a> HEkkDual<'a> {
         if self.solve_phase != K_SOLVE_PHASE_OPTIMAL_CLEANUP && self.debug_dual_simplex("End of solvePhase2", false) == HighsDebugStatus::LogicalError {
             self.solve_phase = K_SOLVE_PHASE_ERROR;
         }
+    }
+
+    /// Check a short, unperturbed node solve on its original simplex
+    /// matrix. Replace the final rebuild only when both updated vectors
+    /// pass the checks. The usual rebuild is still used for uncertain
+    /// solutions, large values, taboo pivots and non-optimal terminations.
+    fn try_certify_node_optimum(&mut self) -> bool {
+        let ekk = &mut *self.ekk;
+        let info = &mut ekk.info_;
+        if !self.reuse_workspace
+            || ekk.iteration_count_ > 16
+            || ekk.lp_.num_col_ > 1024
+            || ekk.lp_.num_row_ > 1024
+            || info.bounds_shifted
+            || info.bounds_perturbed
+            || (info.costs_shifted && info.work_shift_.iter().any(|&shift| shift != 0.0))
+            || info.costs_perturbed
+            || !ekk.bad_basis_change_.is_empty()
+        {
+            return false;
+        }
+        let (primal_tol, dual_tol) = {
+            let options = ekk.options_.as_ref().expect("simplex options").borrow();
+            if options.highs_debug_level != 0 || options.highs_analysis_level != 0
+                || !options.no_unnecessary_rebuild_refactor || options.log_options.output_flag()
+            {
+                return false;
+            }
+            (options.primal_feasibility_tolerance, options.dual_feasibility_tolerance)
+        };
+        let nc = u(ekk.lp_.num_col_);
+        let nr = u(ekk.lp_.num_row_);
+        for (row, &basic) in ekk.basis_.basic_index_.iter().enumerate() {
+            info.work_value_[u(basic)] = info.base_value_[row];
+        }
+        for j in 0..nc + nr {
+            let x = info.work_value_[j];
+            let dual = info.work_dual_[j];
+            let lo = info.work_lower_[j];
+            let hi = info.work_upper_[j];
+            if !x.is_finite() || !dual.is_finite() || x < lo - primal_tol * 0.75 || x > hi + primal_tol * 0.75 {
+                return false;
+            }
+            let movement = ekk.basis_.nonbasic_move_[j];
+            let slack = if ekk.basis_.nonbasic_flag_[j] == 0 {
+                dual.abs()
+            } else if lo == hi {
+                0.0
+            } else if movement == K_NONBASIC_MOVE_UP && (x - lo).abs() <= primal_tol * 0.125 {
+                -dual
+            } else if movement == K_NONBASIC_MOVE_DN && (x - hi).abs() <= primal_tol * 0.125 {
+                dual
+            } else {
+                // A zero/free move cannot justify a nonzero price. Also
+                // reject an off-bound value if the selected side is known.
+                if movement != K_NONBASIC_MOVE_ZE {
+                    return false;
+                }
+                dual.abs()
+            };
+            if slack > dual_tol * 0.75 {
+                return false;
+            }
+        }
+        let residual = &mut ekk.node_residual_workspace;
+        residual.resize(nr, (0.0, 0.0));
+        for (row, &x) in residual.iter_mut().zip(&info.work_value_[nc..nc + nr]) {
+            *row = (x, x.abs());
+        }
+        let matrix = &ekk.lp_.a_matrix_;
+        for j in 0..nc {
+            let x = info.work_value_[j];
+            let cost = info.work_cost_[j];
+            let dual = info.work_dual_[j];
+            let mut stationarity = cost - dual;
+            let mut magnitude = cost.abs() + dual.abs();
+            let start = u(matrix.start_[j]);
+            let end = u(matrix.start_[j + 1]);
+            for (&row, &a) in matrix.index_[start..end].iter().zip(&matrix.value_[start..end]) {
+                let row = u(row);
+                let price_term = a * info.work_dual_[nc + row];
+                stationarity += price_term;
+                magnitude += price_term.abs();
+                let primal_term = a * x;
+                residual[row].0 += primal_term;
+                residual[row].1 += primal_term.abs();
+            }
+            let roundoff = f64::EPSILON * (end - start + 2) as f64 * magnitude;
+            if !(stationarity.abs() + roundoff <= dual_tol * 0.125) {
+                return false;
+            }
+        }
+        let roundoff_factor = f64::EPSILON * (nc + 1) as f64;
+        if !residual.iter().all(|&(value, magnitude)| value.abs() + roundoff_factor * magnitude <= primal_tol * 0.125) {
+            return false;
+        }
+        // Degenerate zero shifts, or shifts already undone when their
+        // variables left the basis, do not change the checked prices.
+        ekk.info_.costs_shifted = false;
+        ekk.compute_simplex_primal_infeasible();
+        self.dual_infeas_count = 0;
+        ekk.node_reopt_stats.optimal_checks += 1;
+        true
     }
 
     /// `rebuild()`.
@@ -1090,7 +1206,7 @@ impl<'a> HEkkDual<'a> {
             self.ekk.info_.updated_dual_objective_value += correction;
         }
         self.ekk.info_.updated_dual_objective_value = self.ekk.info_.dual_objective_value;
-        if !self.ekk.info_.run_quiet {
+        if !self.ekk.info_.run_quiet && (!self.reuse_workspace || self.ekk.analysis_.analyse_simplex_data) {
             self.ekk.compute_infeasibilities_for_reporting(SimplexAlgorithm::Dual, self.solve_phase);
             self.report_rebuild(local_rebuild_reason);
         }
@@ -1137,6 +1253,9 @@ impl<'a> HEkkDual<'a> {
         self.ekk.info_.updated_dual_objective_value = self.ekk.info_.dual_objective_value;
         if !self.ekk.info_.run_quiet {
             self.ekk.compute_simplex_primal_infeasible();
+            if self.reuse_workspace && !self.ekk.analysis_.analyse_simplex_data {
+                return;
+            }
             if self.solve_phase == K_SOLVE_PHASE1 {
                 self.ekk.compute_simplex_lp_dual_infeasible();
             }
@@ -1855,6 +1974,9 @@ impl<'a> HEkkDual<'a> {
 
     /// `shiftCost(iCol, amount)`.
     pub fn shift_cost(&mut self, i_col: HighsInt, amount: f64) {
+        if amount == 0.0 && self.reuse_workspace {
+            return;
+        }
         self.ekk.info_.costs_shifted = true;
         if amount == 0.0 {
             return;

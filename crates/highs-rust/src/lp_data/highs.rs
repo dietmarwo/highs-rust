@@ -932,6 +932,8 @@ impl Highs {
                 "rust_node_prepared_snapshots" => Some(stats.prepared_snapshots),
                 "rust_node_factor_checks" => Some(stats.factor_checks),
                 "rust_node_factor_checks_reused" => Some(stats.factor_checks_reused),
+                "rust_node_optimal_checks" => Some(stats.optimal_checks),
+                "rust_node_clean_kkt_checks" => Some(stats.clean_kkt_checks),
                 _ => None,
             };
             if let Some(count) = count {
@@ -3468,6 +3470,10 @@ impl Highs {
             highs_log_user(&self.options_.borrow().log_options, HighsLogType::Error, "getBasicVariables: basic_variables is NULL\n", &[]);
             return HighsStatus::Error;
         };
+        if self.ekk_instance_.node_reoptimization && self.ekk_instance_.status_.has_invert {
+            // Merely reading an existing factor needs no profiling record.
+            return self.get_basic_variables_interface(basic_variables);
+        }
         let profiling = Rc::new(RefCell::new(HighsProfiling::default()));
         let already_profiling = self.profiling_.is_some();
         if !already_profiling {
@@ -5381,7 +5387,8 @@ impl Highs {
     /// `runPresolve(presolve, lp, force_lp_presolve, force_presolve)` with
     /// `presolve_` and the incumbent LP (the only arguments it is called
     /// with in the LP driver). The Phase 9 LP dispatcher rejects cases that
-    /// require unavailable passes. MIP presolve requires Phase 11.
+    /// require unavailable passes. MIP presolve supports the initial scans
+    /// for fixed, empty, singleton and redundant structures.
     pub(crate) fn run_presolve(&mut self, force_lp_presolve: bool, force_presolve: bool) -> HighsPresolveStatus {
         let opt_rc = self.options_.clone();
         // (lp is not the presolve's reduced LP: asserted)
@@ -5431,11 +5438,25 @@ impl Highs {
         // Presolve.
         let presolve_return_status;
         if self.model_.lp_.is_mip() && !force_lp_presolve {
-            // Use presolve for MIP: HighsMipSolver solver(callback_,
-            // options_, lp, solution_); ... solver.runMipPresolve(...)
-            ub::not_ported("HighsMipSolver::runMipPresolve (Phase 11)");
-            presolve_return_status = HighsPresolveStatus::NullError;
+            let timer = &self.timer_;
+            let mip_start = timer.borrow().read(0);
+            presolve_return_status = crate::presolve::h_presolve::presolve_mip(
+                &mut self.presolve_.data_,
+                &self.model_.lp_,
+                &opt_rc.borrow(),
+                || timer.borrow().read(0) - mip_start,
+            );
             self.presolve_.presolve_status_ = presolve_return_status;
+            if presolve_return_status == HighsPresolveStatus::NullError {
+                ub::not_ported("HighsMipSolver::runMipPresolve remaining passes (Phase 11)");
+            } else if opt_rc.borrow().presolve != K_HIGHS_OFF_STRING {
+                report_presolve_reductions(
+                    &opt_rc.borrow().log_options,
+                    presolve_return_status,
+                    &self.model_.lp_,
+                    &self.presolve_.data_.reduced_lp_,
+                );
+            }
         } else {
             // LP presolve also accepts an explicit relaxation of a MIP.
             // Only the reduced model loses the incumbent's integer domains.

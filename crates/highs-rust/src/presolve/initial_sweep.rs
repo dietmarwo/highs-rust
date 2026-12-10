@@ -394,6 +394,18 @@ pub(super) fn singleton_bounds(
     hi: f64,
     tolerance: f64,
 ) -> Result<Option<(f64, f64, bool, bool)>, ()> {
+    singleton_bounds_with_integrality(coef, row_lower, row_upper, lo, hi, tolerance, false)
+}
+
+pub(super) fn singleton_bounds_with_integrality(
+    coef: f64,
+    row_lower: f64,
+    row_upper: f64,
+    lo: f64,
+    hi: f64,
+    tolerance: f64,
+    integral: bool,
+) -> Result<Option<(f64, f64, bool, bool)>, ()> {
     let (a, b) = if coef > 0.0 { (lo, hi) } else { (hi, lo) };
     if b * coef <= row_upper + tolerance && a * coef >= row_lower - tolerance {
         return Ok(None);
@@ -408,8 +420,16 @@ pub(super) fn singleton_bounds(
     let bound_tol = (tolerance / coef.abs().max(1.0)).max(f64::EPSILON);
     let mut lower = new_lo > lo + bound_tol;
     let mut upper = new_hi < hi - bound_tol;
-    let mut lb = if lower { new_lo } else { lo };
-    let mut ub = if upper { new_hi } else { hi };
+    let mut lb = if lower {
+        if integral { (new_lo - bound_tol).ceil() } else { new_lo }
+    } else {
+        lo
+    };
+    let mut ub = if upper {
+        if integral { (new_hi + bound_tol).floor() } else { new_hi }
+    } else {
+        hi
+    };
     if ub < lb - tolerance {
         return Err(());
     }

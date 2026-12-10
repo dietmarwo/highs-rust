@@ -830,7 +830,7 @@ impl RowScan<'_> {
         let cost = self.col_cost[col];
         let diff = hi - lo;
         if diff <= 0.0 {
-            if diff < -self.options.primal_feasibility_tolerance {
+            if diff < -self.primal_tolerance() {
                 return Visit::Infeasible;
             }
             if !lo.is_finite() {
@@ -844,6 +844,8 @@ impl RowScan<'_> {
             }
         } else if self.col_sizes[col] == 0 {
             return self.visit_empty_column(col, stop);
+        } else if self.mip {
+            return Visit::Unsupported;
         } else {
             return self.visit_live_column(col, rules, stop);
         }

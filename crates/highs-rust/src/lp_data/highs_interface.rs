@@ -284,7 +284,7 @@ use crate::cxx::printf::format_bytes;
 use crate::lp_data::highs::{LpWhich, OptionsUndo};
 use crate::lp_data::highs_lp_utils::{initialise_user_scale_data, user_scale_lp, user_scale_status};
 use crate::lp_data::highs_model_utils::highs_status_from_highs_model_status;
-use crate::lp_data::highs_solution::{get_kkt_failures_model, lp_kkt_check, report_kkt_failures};
+use crate::lp_data::highs_solution::{check_clean_node_basis, get_kkt_failures_model, lp_kkt_check, report_kkt_failures};
 use crate::lp_data::hstruct::{HighsBasis, HighsUserScaleData};
 use crate::model::highs_hessian_utils::user_scale_hessian;
 use crate::util::highs_int::HIGHSINT_FORMAT;
@@ -3440,6 +3440,13 @@ impl Highs {
             LpWhich::Reduced => &self.presolve_.data_.reduced_lp_,
         };
         let o = self.options_.borrow();
+        if which == LpWhich::Incumbent && self.ekk_instance_.node_reoptimization
+            && self.model_status_ == HighsModelStatus::Optimal
+            && check_clean_node_basis(&mut self.info_, lp, &self.solution_, &self.basis_, &o)
+        {
+            self.ekk_instance_.node_reopt_stats.clean_kkt_checks += 1;
+            return;
+        }
         lp_kkt_check(&mut self.model_status_, &mut self.info_, lp, &self.solution_, &self.basis_, &o, message.as_bytes());
     }
 

@@ -33,6 +33,8 @@ use crate::cxx::printf::Arg;
 use crate::cxx::ub;
 use crate::io::highs_io::{highs_log_dev, highs_log_user};
 use crate::lp_data::hconst::*;
+use crate::lp_data::highs_lp::HighsLp;
+use crate::simplex::hekk::HEkk;
 use crate::lp_data::highs_lp_solver_object::HighsLpSolverObject;
 use crate::lp_data::highs_lp_utils::{consider_scaling, unscale_solution};
 use crate::lp_data::highs_model_utils::{highs_status_from_highs_model_status, util_model_status_to_string};
@@ -96,6 +98,19 @@ pub fn return_from_solve_lp_simplex(solver_object: &mut HighsLpSolverObject, mut
         solver_object.highs_info_.max_complementarity_violation = 0.0;
     }
     return_status
+}
+
+/// Restore the unscaled incumbent. The retained buffer contains only
+/// coefficients, since bounds and costs are allowed to change every solve.
+fn restore_incumbent(lp: &mut HighsLp, ekk: &mut HEkk, original: &mut Option<Vec<f64>>) {
+    if let Some(original) = original.take() {
+        ekk.node_scaled_coefficients = std::mem::replace(&mut ekk.lp_.a_matrix_.value_, original);
+        *lp = ekk.lp_.move_out();
+        lp.unscale_bounds_and_costs();
+        lp.is_scaled_ = false;
+    } else {
+        lp.move_back_lp_and_unapply_scaling(&mut ekk.lp_);
+    }
 }
 
 /// `solveLpSimplex(solver_object)`.
@@ -171,7 +186,27 @@ fn solve_lp_simplex_body(solver_object: &mut HighsLpSolverObject) -> HighsStatus
     // Consider scaling the LP - either with any existing scaling, or by
     // considering computing scaling factors if there are none - and then
     // move to EKK
-    consider_scaling(&solver_object.options_.borrow(), solver_object.lp_);
+    let mut original_coefficients = None;
+    {
+        let options = solver_object.options_.borrow();
+        let lp = &mut *solver_object.lp_;
+        let ekk = &mut *solver_object.ekk_instance_;
+        // A valid incumbent basis rules out dualizing or permuting the
+        // matrix between the two swaps. Matrix edits invalidate the cache.
+        let cacheable = ekk.node_reoptimization && solver_object.basis_.valid
+            && lp.a_matrix_.value_.len() <= 100_000 && options.highs_analysis_level == 0;
+        if cacheable && !ekk.node_scaled_coefficients.is_empty() && lp.scale_.has_scaling {
+            let scaled = std::mem::take(&mut ekk.node_scaled_coefficients);
+            original_coefficients = Some(std::mem::replace(&mut lp.a_matrix_.value_, scaled));
+            lp.scale_bounds_and_costs();
+            lp.is_scaled_ = true;
+        } else {
+            consider_scaling(&options, lp);
+            if cacheable && lp.is_scaled_ {
+                ekk.node_scaled_coefficients.clone_from(&lp.a_matrix_.value_);
+            }
+        }
+    }
     //
     let _was_scaled = solver_object.lp_.is_scaled_;
     if !solver_object.ekk_instance_.status_.has_basis && !solver_object.basis_.valid && solver_object.basis_.useful {
@@ -196,7 +231,7 @@ fn solve_lp_simplex_body(solver_object: &mut HighsLpSolverObject) -> HighsStatus
         if solver_object.basis_.valid {
             let call_status = solver_object.ekk_instance_.set_basis_from(solver_object.basis_);
             if call_status == HighsStatus::Error {
-                solver_object.lp_.move_back_lp_and_unapply_scaling(&mut solver_object.ekk_instance_.lp_);
+                restore_incumbent(solver_object.lp_, solver_object.ekk_instance_, &mut original_coefficients);
                 return return_from_solve_lp_simplex(solver_object, call_status);
             }
         } else {
@@ -291,7 +326,7 @@ fn solve_lp_simplex_body(solver_object: &mut HighsLpSolverObject) -> HighsStatus
                 return_status = HighsStatus::Error;
             }
             if return_status == HighsStatus::Error {
-                solver_object.lp_.move_back_lp_and_unapply_scaling(&mut solver_object.ekk_instance_.lp_);
+                restore_incumbent(solver_object.lp_, solver_object.ekk_instance_, &mut original_coefficients);
                 return return_from_solve_lp_simplex(solver_object, return_status);
             }
             // Copy solution data from the EKK instance
@@ -302,10 +337,10 @@ fn solve_lp_simplex_body(solver_object: &mut HighsLpSolverObject) -> HighsStatus
                 highs_info.objective_function_value = ekk_instance.info_.primal_objective_value;
                 highs_info.simplex_iteration_count = ekk_instance.iteration_count_;
                 ekk_instance.get_solution_into(solver_object.solution_);
-                *solver_object.basis_ = ekk_instance.get_highs_basis(&ekk_instance.lp_);
+                ekk_instance.get_highs_basis_into(&ekk_instance.lp_, solver_object.basis_);
                 // (The basis is valid: asserted.)
                 highs_info.basis_validity = K_BASIS_VALIDITY_VALID as HighsInt;
-                solver_object.lp_.move_back_lp_and_unapply_scaling(&mut ekk_instance.lp_);
+                restore_incumbent(solver_object.lp_, ekk_instance, &mut original_coefficients);
                 // Now that the incumbent LP is unscaled, to use the simplex
                 // NLA requires scaling to be applied
                 ekk_instance.set_nla_pointers_for_lp_and_scale_with(solver_object.lp_);
@@ -377,7 +412,7 @@ fn solve_lp_simplex_body(solver_object: &mut HighsLpSolverObject) -> HighsStatus
             if ekk_lp.is_scaled_ && (ekk_lp.scale_.col.len() < ekk_lp.num_col_ as usize || ekk_lp.scale_.row.len() < ekk_lp.num_row_ as usize) {
                 ub::note("H52: solveLpSimplex moves back the dual LP and unscales it with the primal's scale factors");
             }
-            solver_object.lp_.move_back_lp_and_unapply_scaling(&mut solver_object.ekk_instance_.lp_);
+            restore_incumbent(solver_object.lp_, solver_object.ekk_instance_, &mut original_coefficients);
         }
         // (The strategy is direct or the solution is refined: asserted.)
         let _ = refine_solution;
@@ -500,7 +535,7 @@ fn solve_lp_simplex_body(solver_object: &mut HighsLpSolverObject) -> HighsStatus
         highs_info.objective_function_value = ekk_instance.info_.primal_objective_value;
         highs_info.simplex_iteration_count = ekk_instance.iteration_count_;
         ekk_instance.get_solution_into(solver_object.solution_);
-        *solver_object.basis_ = ekk_instance.get_highs_basis(&ekk_instance.lp_);
+        ekk_instance.get_highs_basis_into(&ekk_instance.lp_, solver_object.basis_);
         // (The basis is valid: asserted.)
         highs_info.basis_validity = K_BASIS_VALIDITY_VALID as HighsInt;
     }

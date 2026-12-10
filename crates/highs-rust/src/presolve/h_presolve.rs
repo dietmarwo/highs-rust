@@ -2,7 +2,7 @@
 //! HPresolveAnalysis.cpp (MIT).
 
 use super::doubleton::disjoint_doubletons;
-use super::initial_rows::{empty_col_status, initial_rows};
+use super::initial_rows::{empty_col_status, initial_mip_rows, initial_rows};
 use super::initial_sweep::{empty_col, retain, rule_enabled, sweep, Reduction};
 use crate::cxx::printf::Arg;
 use crate::cxx::ub;
@@ -17,7 +17,7 @@ use crate::lp_data::hconst::{
     K_PRESOLVE_RULE_ZERO_COST_SINGLETON,
 };
 use crate::lp_data::hconst::{
-    ObjSense, K_PRESOLVE_RULE_DOUBLETON_EQUATION, K_PRESOLVE_RULE_FIXED_COL,
+    HighsVarType, ObjSense, K_PRESOLVE_RULE_DOUBLETON_EQUATION, K_PRESOLVE_RULE_FIXED_COL,
 };
 use crate::lp_data::highs_lp::HighsLp;
 use crate::lp_data::highs_model_utils::util_presolve_rule_type_to_string;
@@ -25,6 +25,58 @@ use crate::lp_data::highs_options::{may_require_basis_postsolve, use_ipm, use_pd
 use crate::lp_data::hstruct::HighsPresolveRuleLog;
 use crate::util::highs_int::HighsInt;
 use crate::util::highs_solver_select::solver_selection_may_choose_ipm;
+
+/// MIP input, initial scans and publication at the supported HPresolve
+/// boundaries. MIP passes beyond this prefix still report unsupported.
+pub(crate) fn presolve_mip(
+    data: &mut PresolveComponentData,
+    model: &HighsLp,
+    options: &HighsOptions,
+    read_clock: impl Fn() -> f64,
+) -> Status {
+    let lp = &mut data.reduced_lp_;
+    *lp = model.clone();
+    if lp.sense_ == ObjSense::Maximize {
+        lp.col_cost_.iter_mut().for_each(|cost| *cost = -*cost);
+        lp.offset_ = -lp.offset_;
+        lp.sense_ = ObjSense::Minimize;
+    }
+    let feastol = options.mip_feasibility_tolerance;
+    for (col, &kind) in lp.integrality_.iter().enumerate() {
+        if kind != HighsVarType::Continuous {
+            lp.col_lower_[col] = (lp.col_lower_[col] - feastol).ceil();
+            lp.col_upper_[col] = (lp.col_upper_[col] + feastol).floor();
+        }
+        if lp.col_lower_[col] > lp.col_upper_[col] {
+            return Status::Infeasible;
+        }
+    }
+    if lp.row_lower_.iter().zip(&lp.row_upper_).any(|(l, u)| l > u) {
+        return Status::Infeasible;
+    }
+
+    let mut columns = (0..lp.num_col_).collect();
+    let mut rows = (0..lp.num_row_).collect();
+    let mut reductions = Vec::new();
+    let mut log = vec![HighsPresolveRuleLog::default(); K_PRESOLVE_RULE_COUNT as usize];
+    let limit = usize::try_from(options.presolve_reduction_limit).unwrap_or(usize::MAX);
+    let status = if options.presolve == K_HIGHS_OFF_STRING {
+        Status::NotReduced
+    } else if options.presolve_rule_test != 0 {
+        Status::NullError
+    } else {
+        initial_mip_rows(lp, options, &mut columns, &mut rows, &mut reductions, &mut log, |n| {
+            (n & 1023 == 0 && read_clock() >= options.time_limit) || n >= limit
+        })
+    };
+    if matches!(status, Status::NotReduced | Status::Reduced | Status::ReducedToEmpty) {
+        data.post_solve_stack.orig_col_index = columns;
+        data.post_solve_stack.orig_row_index = rows;
+        data.post_solve_stack.initial_sweep = Some(reductions);
+    }
+    data.presolve_log_.rule = log;
+    status
+}
 
 pub(crate) fn presolve_lp(
     data: &mut PresolveComponentData,

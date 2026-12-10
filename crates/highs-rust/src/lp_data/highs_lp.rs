@@ -394,32 +394,37 @@ impl HighsLp {
     /// scales, row bounds multiplied by the row scales, and the matrix
     /// scaled; nothing if already scaled or without scaling.
     pub fn apply_scale(&mut self) {
-        if self.is_scaled_ {
-            return;
-        }
-        self.is_scaled_ = false;
-        if self.scale_.has_scaling {
-            for i_col in 0..self.num_col_ as usize {
-                let s = self.scale_.col[i_col];
-                self.col_lower_[i_col] /= s;
-                self.col_upper_[i_col] /= s;
-                self.col_cost_[i_col] *= s;
-            }
-            for i_row in 0..self.num_row_ as usize {
-                let s = self.scale_.row[i_row];
-                self.row_lower_[i_row] *= s;
-                self.row_upper_[i_row] *= s;
-            }
+        if !self.is_scaled_ && self.scale_.has_scaling {
+            self.scale_bounds_and_costs();
             self.a_matrix_.apply_scale(&self.scale_);
             self.is_scaled_ = true;
         }
     }
 
+    pub(crate) fn scale_bounds_and_costs(&mut self) {
+        for i_col in 0..self.num_col_ as usize {
+            let s = self.scale_.col[i_col];
+            self.col_lower_[i_col] /= s;
+            self.col_upper_[i_col] /= s;
+            self.col_cost_[i_col] *= s;
+        }
+        for i_row in 0..self.num_row_ as usize {
+            let s = self.scale_.row[i_row];
+            self.row_lower_[i_row] *= s;
+            self.row_upper_[i_row] *= s;
+        }
+    }
+
     /// `unapplyScale()`.
     pub fn unapply_scale(&mut self) {
-        if !self.is_scaled_ {
-            return;
+        if self.is_scaled_ {
+            self.unscale_bounds_and_costs();
+            self.a_matrix_.unapply_scale(&self.scale_);
+            self.is_scaled_ = false;
         }
+    }
+
+    pub(crate) fn unscale_bounds_and_costs(&mut self) {
         for i_col in 0..self.num_col_ as usize {
             let s = self.scale_.col[i_col];
             self.col_lower_[i_col] *= s;
@@ -431,8 +436,6 @@ impl HighsLp {
             self.row_lower_[i_row] /= s;
             self.row_upper_[i_row] /= s;
         }
-        self.a_matrix_.unapply_scale(&self.scale_);
-        self.is_scaled_ = false;
     }
 
     /// `moveBackLpAndUnapplyScaling(lp)`: `*this = std::move(lp)` leaves

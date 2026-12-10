@@ -78,7 +78,10 @@ pub struct HEkk {
     pub(super) dual_pricing_workspace: (HEkkDualRow, HEkkDualRHS),
     rhs_workspace: HVector,
     price_workspace: HVector,
-    factor_check_workspace: (Vec<u8>, Vec<f64>),
+    factor_check_workspace: (HVector, Vec<f64>),
+    pub(super) node_residual_workspace: Vec<(f64, f64)>,
+    pub(super) node_scaled_coefficients: Vec<f64>,
+    factor_check_sample: Option<(HighsInt, [f64; 50], [HighsInt; 50])>,
     pub(super) node_bases: std::collections::VecDeque<super::node_basis::NodeBasis>,
     pub hot_start_: HotStart,
     pub cost_scale_: f64,
@@ -219,6 +222,9 @@ impl Default for HEkk {
             rhs_workspace: HVector::default(),
             price_workspace: HVector::default(),
             factor_check_workspace: Default::default(),
+            node_residual_workspace: Vec::new(),
+            node_scaled_coefficients: Vec::new(),
+            factor_check_sample: None,
             node_bases: std::collections::VecDeque::new(),
             hot_start_: HotStart::default(),
             cost_scale_: 1.0,
@@ -917,9 +923,14 @@ impl HEkk {
 
     /// `getHighsBasis(use_lp)`.
     pub fn get_highs_basis(&self, use_lp: &HighsLp) -> HighsBasis {
+        let mut basis = HighsBasis::default();
+        self.get_highs_basis_into(use_lp, &mut basis);
+        basis
+    }
+
+    pub(super) fn get_highs_basis_into(&self, use_lp: &HighsLp, highs_basis: &mut HighsBasis) {
         let num_col = use_lp.num_col_;
         let num_row = use_lp.num_row_;
-        let mut highs_basis = HighsBasis::default();
         highs_basis.col_status.resize(u(num_col), HighsBasisStatus::Lower);
         highs_basis.row_status.resize(u(num_row), HighsBasisStatus::Lower);
         highs_basis.valid = false;
@@ -956,8 +967,7 @@ impl HEkk {
         highs_basis.debug_id =
             crate::cxx::cast::f64_to_highs_int(crate::cxx::min(self.build_synthetic_tick_ + self.total_synthetic_tick_, K_HIGHS_I_INF as f64));
         highs_basis.debug_update_count = self.info_.update_count;
-        highs_basis.debug_origin_name = self.basis_.debug_origin_name.clone();
-        highs_basis
+        highs_basis.debug_origin_name.clone_from(&self.basis_.debug_origin_name);
     }
 
     /// `initialiseSimplexLpBasisAndFactor(only_from_known_basis)`.
@@ -978,6 +988,11 @@ impl HEkk {
             self.simplex_nla_.setup(&self.lp_, &options, fm, self.info_.factor_pivot_threshold);
             self.status_.has_nla = true;
         }
+        self.simplex_nla_.factor_.small_node_triangular_solve =
+            self.node_reoptimization && self.lp_.num_row_ <= 1000 && {
+                let options = self.opt();
+                options.highs_debug_level == 0 && options.highs_analysis_level == 0
+            };
         if !self.status_.has_invert {
             let rank_deficiency = self.compute_factor();
             if rank_deficiency != 0 {
@@ -1339,20 +1354,23 @@ impl HEkk {
             self.scattered_dual_edge_weight_[u(self.basis_.basic_index_[u(i)])] = self.dual_edge_weight_[u(i)];
         }
         self.analysis_.simplex_timer_stop(crate::simplex::simplex_timer::PERM_WT_CLOCK, 0);
-        let b = self.basis_.basic_index_.clone();
-        self.put_backtracking_basis_with(b);
+        self.put_backtracking_basis_state();
     }
 
     /// `putBacktrackingBasis(basicIndex_before_compute_factor)`.
     pub fn put_backtracking_basis_with(&mut self, basic_index_before_compute_factor: Vec<HighsInt>) {
-        self.info_.valid_backtracking_basis_ = true;
-        self.info_.backtracking_basis_ = self.basis_.clone();
+        self.put_backtracking_basis_state();
         self.info_.backtracking_basis_.basic_index_ = basic_index_before_compute_factor;
+    }
+
+    fn put_backtracking_basis_state(&mut self) {
+        self.info_.valid_backtracking_basis_ = true;
+        self.info_.backtracking_basis_.clone_from(&self.basis_);
         self.info_.backtracking_basis_costs_shifted_ = self.info_.costs_shifted as HighsInt;
         self.info_.backtracking_basis_costs_perturbed_ = self.info_.costs_perturbed as HighsInt;
         self.info_.backtracking_basis_bounds_shifted_ = self.info_.bounds_shifted as HighsInt;
         self.info_.backtracking_basis_bounds_perturbed_ = self.info_.bounds_perturbed as HighsInt;
-        self.info_.backtracking_basis_work_shift_ = self.info_.work_shift_.clone();
+        self.info_.backtracking_basis_work_shift_.clone_from(&self.info_.work_shift_);
         let num_tot = self.lp_.num_col_ + self.lp_.num_row_;
         for i_var in 0..num_tot {
             self.info_.backtracking_basis_edge_weight_[u(i_var)] = self.scattered_dual_edge_weight_[u(i_var)];
@@ -3032,35 +3050,50 @@ impl HEkk {
         let num_col = self.lp_.num_col_;
         let num_row = self.lp_.num_row_;
         let reuse = self.node_reoptimization;
-        let (mut ftran_rhs, mut btran_rhs, (mut solution_nonzero, mut btran_scattered_rhs)) = if reuse {
-            (std::mem::take(&mut self.rhs_workspace), std::mem::take(&mut self.price_workspace),
-             std::mem::take(&mut self.factor_check_workspace))
+        let (mut ftran_rhs, (mut btran_rhs, mut btran_scattered_rhs)) = if reuse {
+            (std::mem::take(&mut self.rhs_workspace), std::mem::take(&mut self.factor_check_workspace))
         } else {
             Default::default()
         };
         btran_rhs.reset_rhs(num_row);
         ftran_rhs.reset_rhs(num_row);
-        let mut random = HighsRandom::new(1);
-        ftran_rhs.clear();
         let ideal_solution_num_nz: HighsInt = 50;
         let solution_num_nz = min(ideal_solution_num_nz, (num_row + 1) / 2);
-        let mut values = [0.0; 50];
-        let mut indices = [0; 50];
-        let solution_value = &mut values[..u(solution_num_nz)];
-        let solution_index = &mut indices[..u(solution_num_nz)];
-        solution_nonzero.resize(u(num_row), 0);
-        solution_nonzero.fill(0);
-        for (index, sample) in solution_index.iter_mut().zip(solution_value.iter_mut()) {
-            let mut i_row = random.integer_sup(num_row);
-            while solution_nonzero[u(i_row)] != 0 {
-                i_row = random.integer_sup(num_row);
+        // This probe draws the same vector for every factor of this size.
+        let (values, indices) = if let Some((rows, values, indices)) =
+            self.factor_check_sample.as_ref().filter(|(rows, _, _)| reuse && *rows == num_row)
+        {
+            debug_assert_eq!(*rows, num_row);
+            (*values, *indices)
+        } else {
+            let mut random = HighsRandom::new(1);
+            let mut values = [0.0; 50];
+            let mut indices = [0; 50];
+            ftran_rhs.cwork[..u(num_row)].fill(0);
+            for (index, sample) in indices[..u(solution_num_nz)].iter_mut()
+                .zip(&mut values[..u(solution_num_nz)])
+            {
+                let mut row = random.integer_sup(num_row);
+                while ftran_rhs.cwork[u(row)] != 0 {
+                    row = random.integer_sup(num_row);
+                }
+                *index = row;
+                *sample = random.fraction();
+                ftran_rhs.cwork[u(row)] = 1;
             }
-            let value = random.fraction();
-            *index = i_row;
-            *sample = value;
-            solution_nonzero[u(i_row)] = 1;
-            let i_col = self.basis_.basic_index_[u(i_row)];
-            self.lp_.a_matrix_.collect_aj(&mut ftran_rhs, i_col, value);
+            for &row in &indices[..u(solution_num_nz)] {
+                ftran_rhs.cwork[u(row)] = 0;
+            }
+            if reuse {
+                self.factor_check_sample = Some((num_row, values, indices));
+            }
+            (values, indices)
+        };
+        let solution_value = &values[..u(solution_num_nz)];
+        let solution_index = &indices[..u(solution_num_nz)];
+        for (&row, &value) in solution_index.iter().zip(solution_value) {
+            let column = self.basis_.basic_index_[u(row)];
+            self.lp_.a_matrix_.collect_aj(&mut ftran_rhs, column, value);
         }
         btran_rhs.clear();
         btran_scattered_rhs.resize(u(num_col + num_row), 0.0);
@@ -3099,8 +3132,7 @@ impl HEkk {
         }
         if reuse {
             self.rhs_workspace = ftran_rhs;
-            self.price_workspace = btran_rhs;
-            self.factor_check_workspace = (solution_nonzero, btran_scattered_rhs);
+            self.factor_check_workspace = (btran_rhs, btran_scattered_rhs);
         }
         max(ftran_solution_error, btran_solution_error)
     }
