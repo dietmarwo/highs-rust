@@ -195,8 +195,11 @@ extern "C" char* oracle9a_lp(const char* path, int64_t limit, int64_t rules,
   // the equation additions only assert that there is none (NDEBUG).
   // The clean-up solve then uses simplex: IPX is not ported.
   const bool basis_postsolve = flags & 16;
+  // The port's node reoptimization limits: parallel off as well.
+  const bool parallel_off = flags & 32;
   if (choose) h.setOptionValue("presolve", "choose");
   if (off) h.setOptionValue("presolve", "off");
+  if (parallel_off) h.setOptionValue("parallel", "off");
   h.setOptionValue("solve_relaxation", relaxation);
   if (nonbasis) {
     h.setOptionValue("solver", "ipm");
@@ -226,6 +229,7 @@ extern "C" char* oracle9a_lp(const char* path, int64_t limit, int64_t rules,
       setup(run, limit, rules);
       if (choose) run.setOptionValue("presolve", "choose");
       if (off) run.setOptionValue("presolve", "off");
+      if (parallel_off) run.setOptionValue("parallel", "off");
       run.setOptionValue("solve_relaxation", relaxation);
       run.setOptionValue("presolve_rule_test", static_cast<HighsInt>(rule_test));
       run.passModel(h.getLp());
@@ -235,6 +239,22 @@ extern "C" char* oracle9a_lp(const char* path, int64_t limit, int64_t rules,
       o.i("presolved_model_num_row", data.presolved_model_num_row);
       o.i("presolved_model_num_nz", data.presolved_model_num_nz);
       solved(o, run);
+      if (parallel_off && run.getModelStatus() == HighsModelStatus::kOptimal) {
+        // Re-solve after a bound edit: the port's node path would keep
+        // its factor here.
+        const HighsLp& lp = run.getLp();
+        const std::vector<double> x = run.getSolution().col_value;
+        for (HighsInt j = 0; j < lp.num_col_; j++) {
+          const double lower = lp.col_lower_[j];
+          if (lower > -kHighsInf && x[j] > lower + 1) {
+            o.i("edit_col", static_cast<int>(j));
+            run.changeColBounds(j, lower, 0.5 * (x[j] + lower));
+            o.i("rerun", static_cast<int>(run.run()));
+            solved(o, run);
+            break;
+          }
+        }
+      }
     }
   }
   return release_dump(o, size);

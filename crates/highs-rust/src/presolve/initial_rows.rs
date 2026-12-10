@@ -587,12 +587,18 @@ impl<'a> RowScan<'a> {
 
     fn propagate_column_bound(&mut self, row: usize, col: usize, coef: f64) {
         let sum = row as HighsInt;
-        let upper = if self.dual.lower[row] > self.options.dual_feasibility_tolerance {
+        // checkUpdateColImpliedBounds: isImpliedEquationAtLower/Upper also
+        // require the row side to be finite.
+        let upper = if self.row_lower[row] != -INF
+            && self.dual.lower[row] > self.options.dual_feasibility_tolerance
+        {
             self.row_lower[row]
         } else {
             self.row_upper[row]
         };
-        let lower = if self.dual.upper[row] < -self.options.dual_feasibility_tolerance {
+        let lower = if self.row_upper[row] != INF
+            && self.dual.upper[row] < -self.options.dual_feasibility_tolerance
+        {
             self.row_upper[row]
         } else {
             self.row_lower[row]

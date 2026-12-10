@@ -95,6 +95,18 @@ driver) has no C++-shaped code to extend. Either 9a is re-ported
 function by function before 9b, or R1 gets a documented exception for
 presolve. ICrash (9c) follows R1.
 
+**Gate gaps in 9a (found by mutants, 10 December 2026).** These sites
+match the C++ on reading, but no gate input distinguishes a one-spot
+change in them, at 10× scale or on the corpus: the dual tolerance of
+the implied-equation test in column bound propagation, dual fixing when
+a column's first lock is an equation and more locks follow, the
+dynamism scaling of the forcing-row closeness tolerance, and the
+centring of crossed singleton-row bounds (`checkOriginalModelBounds`
+rejects crossed rows, so the last is probably unreachable). The
+max-entry tie rule of the parallel-row pass is reached only by the
+corpus audit without basis postsolve. Targeted LPs for the first three
+belong to 9b.
+
 Hazards to expect:
 
 - **Iteration order.** Gate the order of the LP's matrix visits and hash-table entries before comparing reductions. At the pinned revision `HPresolve::presolve` enables Fourier–Motzkin only when there is a MIP solver. The `HighsHashTree` call sites are in MIP probing and variable-bound aggregation. Stage 9b must separately gate tree iteration order.

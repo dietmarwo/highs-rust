@@ -56,6 +56,7 @@ struct PresolveMode {
     off: bool,
     relaxation: bool,
     basis_postsolve: bool,
+    parallel_off: bool,
     rule_test: i32,
 }
 
@@ -69,6 +70,9 @@ impl PresolveMode {
         }
         if self.off {
             assert_eq!(highs.set_option_value_string("presolve", "off"), Call::Ok);
+        }
+        if self.parallel_off {
+            assert_eq!(highs.set_option_value_string("parallel", "off"), Call::Ok);
         }
         assert_eq!(
             highs.set_option_value_bool("solve_relaxation", self.relaxation),
@@ -86,6 +90,7 @@ impl PresolveMode {
             | (i32::from(self.off) << 2)
             | (i32::from(self.relaxation) << 3)
             | (i32::from(self.basis_postsolve) << 4)
+            | (i32::from(self.parallel_off) << 5)
     }
 }
 
@@ -150,6 +155,21 @@ fn snapshot_with_mode(path: &str, limit: HighsInt, rules: HighsInt, mode: Presol
         o.i("presolved_model_num_row", data.presolved_model_num_row as i64);
         o.i("presolved_model_num_nz", data.presolved_model_num_nz as i64);
         solved(&mut o, &run);
+        if mode.parallel_off && *run.get_model_status() == HighsModelStatus::Optimal {
+            // Re-solve after a bound edit: the port's node path would keep
+            // its factor here.
+            let lp = run.get_lp().clone();
+            let x = run.get_solution().col_value.clone();
+            let edit = (0..lp.num_col_ as usize)
+                .find(|&j| lp.col_lower_[j] > f64::NEG_INFINITY && x[j] > lp.col_lower_[j] + 1.0);
+            if let Some(j) = edit {
+                o.i("edit_col", j as i64);
+                let lower = lp.col_lower_[j];
+                run.change_col_bounds(j as HighsInt, lower, 0.5 * (x[j] + lower));
+                o.i("rerun", run.run() as i64);
+                solved(&mut o, &run);
+            }
+        }
     }
     o.s
 }
@@ -310,6 +330,48 @@ fn nonbasis_equality_additions_match_pinned_cpp() {
 }
 
 #[test]
+fn singleton_and_empty_column_edges_match_pinned_cpp() {
+    // Edges the generated LPs rarely reach: a zero-cost empty column with
+    // bounds of equal size (the tie goes to the lower bound), and a
+    // singleton row that moves a bound by less than the primal tolerance
+    // but more than the tolerance over the coefficient. (Centring a
+    // singleton row's crossed bounds needs row bounds that cross, which
+    // neither file reader accepts.)
+    let dir = std::env::temp_dir().join(format!("highs-9a-edges-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, body) in [
+        (
+            "empty-tie",
+            "Minimize\n obj: x + 0 e\nSubject To\n a: x + y >= 1\n b: x - y <= 3\nBounds\n -2 <= e <= 2\n 0 <= x <= 4\n 0 <= y <= 4\nEnd\n",
+        ),
+        (
+            "singleton-scaled",
+            "Minimize\n obj: - x + y\nSubject To\n a: 4 x <= 7.9999998\n b: x + y >= 1\nBounds\n 0 <= x <= 2\n 0 <= y <= 3\nEnd\n",
+        ),
+    ] {
+        let file = dir.join(format!("{name}.lp"));
+        std::fs::write(&file, body).unwrap();
+        // Without a basis, postsolve reports the fixed values as they are;
+        // with one, the clean-up solve puts nonbasic columns at the bound
+        // their status names.
+        for (limit, nonbasis) in [(-1, false), (1, false), (-1, true), (1, true)] {
+            let mode = PresolveMode { nonbasis, ..PresolveMode::default() };
+            let (cpp, rust) = snapshots_mode(&file, limit, 0, mode);
+            let rust = rust.unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                cpp == rust,
+                "{name} cap={limit} nonbasis={nonbasis}: {}",
+                first_diff(&cpp, &rust)
+            );
+            if std::env::var("HIGHS_9A_SHOW_EDGES").is_ok() {
+                eprintln!("--- {name} cap={limit} nonbasis={nonbasis}\n{}", String::from_utf8_lossy(&rust));
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn lp_developer_rule_tests_match_pinned_cpp() {
     use highs_rust::lp_data::hconst::{
         K_PRESOLVE_RULE_AGGREGATOR, K_PRESOLVE_RULE_COL_STUFFING, K_PRESOLVE_RULE_ENUMERATION,
@@ -350,6 +412,21 @@ fn lp_developer_rule_tests_match_pinned_cpp() {
         first_diff(&cpp, &rust)
     );
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn node_reoptimization_limits_without_the_option_match_pinned_cpp() {
+    // Every limit of the port's node reoptimization holds here (simplex,
+    // presolve and parallel off, one thread, dual strategy, warm start,
+    // no output) except the option itself, so these solves must still
+    // follow the reference.
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../upstream/HiGHS/check/instances");
+    let mode = PresolveMode { off: true, parallel_off: true, ..PresolveMode::default() };
+    for name in ["afiro.mps", "adlittle.mps", "israel.mps", "stair.mps", "e226.mps", "bandm.mps"] {
+        let (cpp, rust) = snapshots_mode(&dir.join(name), -1, 0, mode);
+        let rust = rust.unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(cpp == rust, "{name}: {}", first_diff(&cpp, &rust));
+    }
 }
 
 #[test]
@@ -688,84 +765,96 @@ fn icrash_numeric_trace_matches_pinned_cpp() {
         std::env::var("HIGHS_ORACLE_SCALE").map_or(1, |value| value.parse::<i32>().unwrap());
     assert!(scale > 0);
     for i in 0..(2 * scale) {
-        let path = dir.join(format!("equality-{i}.lp"));
         let sense = if i % 2 == 0 { "Minimize" } else { "Maximize" };
         let row_1 = (i % 7) - 2;
         let row_2 = (i % 11) - 4;
         let cost = (i % 13) - 7;
-        std::fs::write(&path, format!(
-            "{sense}\n obj: - x + {cost} y + z\nSubject To\n a: x + 2 y = {row_1}\n b: -2 x + y = {row_2}\nBounds\n -3 <= x <= 4\n -2 <= y <= 5\n -2 <= z <= -1\nEnd\n"
-        )).unwrap();
-        let name = path.to_str().unwrap();
-        let c_name = CString::new(name).unwrap();
-        let mut h = Highs::new();
-        assert_eq!(h.set_option_value_bool("output_flag", false), Call::Ok);
-        assert_ne!(h.read_model(name), Call::Error);
-        for (strategy, flags) in [
-            (ICrashStrategy::Penalty, 0),
-            (ICrashStrategy::Admm, 0),
-            (ICrashStrategy::Ica, 1),
-            (ICrashStrategy::UpdatePenalty, 0),
-            (ICrashStrategy::UpdateAdmm, 0),
-            (ICrashStrategy::Penalty, 2),
-            (ICrashStrategy::Penalty, 4),
-            (ICrashStrategy::Penalty, 5),
+        for (kind, text) in [
+            ("equality", format!(
+                "{sense}\n obj: - x + {cost} y + z\nSubject To\n a: x + 2 y = {row_1}\n b: -2 x + y = {row_2}\nBounds\n -3 <= x <= 4\n -2 <= y <= 5\n -2 <= z <= -1\nEnd\n"
+            )),
+            // One equation: the penalty strategy then runs several
+            // iterations, so its weight updates are compared too (the
+            // two-equation LPs stop with a growing residual).
+            ("single", format!(
+                "Minimize\n obj: x + {} y\nSubject To\n a: x + y = {}\nBounds\n 0 <= x <= 10\n 0 <= y <= 10\nEnd\n",
+                1 + i % 3,
+                1 + i % 4
+            )),
         ] {
-            let option_rc = h.get_options();
-            let options = ICrashOptions {
-                dualize: flags & 1 != 0,
-                strategy,
-                starting_weight: if i % 2 == 0 { 0.001 } else { 0.7 },
-                // At scale 1 this gives 0 and 5 iterations, so the weight
-                // updates between iterations are compared too.
-                iterations: ((i * 5) % 8) as HighsInt,
-                approximate_minimization_iterations: (i % 4 + 1) as HighsInt,
-                exact: flags & 2 != 0,
-                breakpoints: flags & 4 != 0,
-                log_options: &option_rc.log_options,
-            };
-            let cpp = unsafe {
-                let mut size = 0;
-                let ptr = oracle9c_icrash(
-                    c_name.as_ptr(),
-                    strategy as i64,
-                    options.iterations as i64,
-                    options.approximate_minimization_iterations as i64,
-                    flags,
-                    options.starting_weight,
-                    &mut size,
-                );
-                assert!(size > 0 && !ptr.is_null());
-                let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), size).to_vec();
-                free(ptr.cast());
-                bytes
-            };
-            let mut info = ICrashInfo::default();
-            let mut dump = Dump::default();
-            let status = call_icrash(h.get_lp(), &options, &mut info);
-            dump.i("call", status as i64);
-            if status == Call::Ok {
-                dump.i("iterations", i64::from(info.num_iterations));
-                dump.d("lp_objective", info.final_lp_objective);
-                dump.d("quadratic_objective", info.final_quadratic_objective);
-                dump.d("residual_norm_2", info.final_residual_norm_2);
-                dump.d("starting_weight", info.starting_weight);
-                dump.d("final_weight", info.final_weight);
-                dump.vd("point", &info.x_values);
-                for d in &info.details {
-                    dump.i("num", i64::from(d.num));
-                    dump.d("weight", d.weight);
-                    dump.d("lambda_norm_2", d.lambda_norm_2);
-                    dump.d("lp_objective", d.lp_objective);
-                    dump.d("quadratic_objective", d.quadratic_objective);
-                    dump.d("residual_norm_2", d.residual_norm_2);
+            let path = dir.join(format!("{kind}-{i}.lp"));
+            std::fs::write(&path, text).unwrap();
+            let name = path.to_str().unwrap();
+            let c_name = CString::new(name).unwrap();
+            let mut h = Highs::new();
+            assert_eq!(h.set_option_value_bool("output_flag", false), Call::Ok);
+            assert_ne!(h.read_model(name), Call::Error);
+            for (strategy, flags) in [
+                (ICrashStrategy::Penalty, 0),
+                (ICrashStrategy::Admm, 0),
+                (ICrashStrategy::Ica, 1),
+                (ICrashStrategy::UpdatePenalty, 0),
+                (ICrashStrategy::UpdateAdmm, 0),
+                (ICrashStrategy::Penalty, 2),
+                (ICrashStrategy::Penalty, 4),
+                (ICrashStrategy::Penalty, 5),
+            ] {
+                let option_rc = h.get_options();
+                let options = ICrashOptions {
+                    dualize: flags & 1 != 0,
+                    strategy,
+                    starting_weight: if i % 2 == 0 { 0.001 } else { 0.7 },
+                    // At scale 1 this gives 0 and 5 iterations, so the weight
+                    // updates between iterations are compared too.
+                    iterations: ((i * 5) % 8) as HighsInt,
+                    approximate_minimization_iterations: (i % 4 + 1) as HighsInt,
+                    exact: flags & 2 != 0,
+                    breakpoints: flags & 4 != 0,
+                    log_options: &option_rc.log_options,
+                };
+                let cpp = unsafe {
+                    let mut size = 0;
+                    let ptr = oracle9c_icrash(
+                        c_name.as_ptr(),
+                        strategy as i64,
+                        options.iterations as i64,
+                        options.approximate_minimization_iterations as i64,
+                        flags,
+                        options.starting_weight,
+                        &mut size,
+                    );
+                    assert!(size > 0 && !ptr.is_null());
+                    let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), size).to_vec();
+                    free(ptr.cast());
+                    bytes
+                };
+                let mut info = ICrashInfo::default();
+                let mut dump = Dump::default();
+                let status = call_icrash(h.get_lp(), &options, &mut info);
+                dump.i("call", status as i64);
+                if status == Call::Ok {
+                    dump.i("iterations", i64::from(info.num_iterations));
+                    dump.d("lp_objective", info.final_lp_objective);
+                    dump.d("quadratic_objective", info.final_quadratic_objective);
+                    dump.d("residual_norm_2", info.final_residual_norm_2);
+                    dump.d("starting_weight", info.starting_weight);
+                    dump.d("final_weight", info.final_weight);
+                    dump.vd("point", &info.x_values);
+                    for d in &info.details {
+                        dump.i("num", i64::from(d.num));
+                        dump.d("weight", d.weight);
+                        dump.d("lambda_norm_2", d.lambda_norm_2);
+                        dump.d("lp_objective", d.lp_objective);
+                        dump.d("quadratic_objective", d.quadratic_objective);
+                        dump.d("residual_norm_2", d.residual_norm_2);
+                    }
                 }
+                assert!(
+                    cpp == dump.s,
+                    "{name} {strategy:?} flags={flags}: {}",
+                    first_diff(&cpp, &dump.s)
+                );
             }
-            assert!(
-                cpp == dump.s,
-                "{name} {strategy:?} flags={flags}: {}",
-                first_diff(&cpp, &dump.s)
-            );
         }
     }
     std::fs::remove_dir_all(dir).unwrap();
