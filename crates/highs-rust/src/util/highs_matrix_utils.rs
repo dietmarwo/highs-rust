@@ -222,7 +222,6 @@ pub fn assess_matrix_partitioned(
     let mut min_large_value = f64::INFINITY;
     let mut num_duplicate: HighsInt = 0;
     const ILLEGAL_EL: HighsInt = -1;
-    let use_highs_hash = !sum_duplicates;
     let mut highs_hash: HighsHashTable<HighsInt> = HighsHashTable::new();
     let mut index_el_map: HashMap<HighsInt, HighsInt> = HashMap::new();
 
@@ -254,6 +253,12 @@ pub fn assess_matrix_partitioned(
     for ix in 0..num_vec {
         let mut from_el = matrix_start[ix as usize];
         let mut to_el = matrix_start[ix as usize + 1];
+        // Packed vectors from a sorted CSC or CSR have no duplicates.
+        // Unordered vectors keep the reference's first-duplicate check.
+        let use_highs_hash = !sum_duplicates
+            && !matrix_index
+                .get(from_el as usize..to_el as usize)
+                .is_some_and(|indices| indices.windows(2).all(|pair| pair[0] < pair[1]));
         matrix_start[ix as usize] = new_num_nz;
         for el in from_el..to_el {
             let component = matrix_index[el as usize];
@@ -281,7 +286,7 @@ pub fn assess_matrix_partitioned(
             let mut previous_el = ILLEGAL_EL;
             let found = if use_highs_hash {
                 highs_hash.find(&component).is_some()
-            } else {
+            } else if sum_duplicates {
                 match index_el_map.get(&component) {
                     None => false,
                     Some(&e) => {
@@ -289,6 +294,8 @@ pub fn assess_matrix_partitioned(
                         true
                     }
                 }
+            } else {
+                false
             };
             if found {
                 if sum_duplicates {
@@ -307,7 +314,7 @@ pub fn assess_matrix_partitioned(
             }
             if use_highs_hash {
                 highs_hash.insert(component, ());
-            } else {
+            } else if sum_duplicates {
                 // `std::unordered_map::insert` keeps an existing entry.
                 index_el_map.entry(component).or_insert(new_num_nz);
             }
@@ -330,7 +337,7 @@ pub fn assess_matrix_partitioned(
         }
         if use_highs_hash {
             highs_hash.clear();
-        } else {
+        } else if sum_duplicates {
             index_el_map.clear();
         }
     }

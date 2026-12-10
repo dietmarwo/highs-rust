@@ -23,8 +23,11 @@ use crate::lp_data::highs_options::HighsOptions;
 use crate::lp_data::highs_solution_debug::debug_highs_basis_consistent;
 use crate::lp_data::highs_status::HighsStatus;
 use crate::lp_data::hstruct::{HighsBasis, HighsSimplexStats, HighsSolution, HotStart};
+use crate::simplex::hekk_dual_rhs::HEkkDualRHS;
+use crate::simplex::hekk_dual_row::HEkkDualRow;
 use crate::simplex::highs_simplex_analysis::HighsSimplexAnalysis;
 use crate::simplex::hsimplex_nla::HSimplexNla;
+use crate::simplex::node_basis::{NodeBoundChanges, NodeReoptStats};
 use crate::simplex::simplex_const::*;
 use crate::simplex::simplex_struct::*;
 use crate::util::hfactor::FactorMatrix;
@@ -64,6 +67,19 @@ pub struct HEkk {
     pub ar_matrix_: HighsSparseMatrix,
     pub scaled_a_matrix_: HighsSparseMatrix,
     pub simplex_nla_: HSimplexNla,
+    pub(crate) node_reoptimization: bool,
+    pub(super) exact_node_values: bool,
+    pub(super) node_delta_count: u8,
+    pub(super) prepared_node_phase2: bool,
+    pub(crate) keep_parent_basis: bool,
+    pub(super) node_factor_error: Option<f64>,
+    pub(crate) node_reopt_stats: NodeReoptStats,
+    pub(super) dual_workspace: [HVector; 7],
+    pub(super) dual_pricing_workspace: (HEkkDualRow, HEkkDualRHS),
+    rhs_workspace: HVector,
+    price_workspace: HVector,
+    factor_check_workspace: (Vec<u8>, Vec<f64>),
+    pub(super) node_bases: std::collections::VecDeque<super::node_basis::NodeBasis>,
     pub hot_start_: HotStart,
     pub cost_scale_: f64,
     pub cost_perturbation_base_: f64,
@@ -191,6 +207,19 @@ impl Default for HEkk {
             ar_matrix_: HighsSparseMatrix::new(),
             scaled_a_matrix_: HighsSparseMatrix::new(),
             simplex_nla_: HSimplexNla::new(),
+            node_reoptimization: false,
+            exact_node_values: false,
+            node_delta_count: 0,
+            prepared_node_phase2: false,
+            keep_parent_basis: false,
+            node_factor_error: None,
+            node_reopt_stats: NodeReoptStats::default(),
+            dual_workspace: Default::default(),
+            dual_pricing_workspace: Default::default(),
+            rhs_workspace: HVector::default(),
+            price_workspace: HVector::default(),
+            factor_check_workspace: Default::default(),
+            node_bases: std::collections::VecDeque::new(),
             hot_start_: HotStart::default(),
             cost_scale_: 1.0,
             cost_perturbation_base_: 0.0,
@@ -296,6 +325,12 @@ impl HEkk {
         self.clear_ekk_pointers();
         self.basis_.clear();
         self.simplex_nla_.clear();
+        self.clear_node_bases();
+        self.dual_workspace = Default::default();
+        self.dual_pricing_workspace = Default::default();
+        self.rhs_workspace = HVector::default();
+        self.price_workspace = HVector::default();
+        self.factor_check_workspace = Default::default();
         self.nla_lp_incumbent_ = false;
         self.clear_ekk_all_status();
         self.clear_ray_records();
@@ -321,6 +356,7 @@ impl HEkk {
 
     /// `clearNlaStatus()`.
     pub fn clear_nla_status(&mut self) {
+        self.exact_node_values = false;
         self.status_.has_basis = false;
         self.status_.has_nla = false;
         self.clear_nla_invert_status();
@@ -328,6 +364,7 @@ impl HEkk {
 
     /// `clearNlaInvertStatus()`.
     pub fn clear_nla_invert_status(&mut self) {
+        self.node_factor_error = None;
         self.status_.has_invert = false;
         self.status_.has_fresh_invert = false;
     }
@@ -524,6 +561,7 @@ impl HEkk {
 
     /// `invalidateBasisMatrix()`.
     pub fn invalidate_basis_matrix(&mut self) {
+        self.clear_node_bases();
         self.status_.has_nla = false;
         self.invalidate_basis();
     }
@@ -536,6 +574,8 @@ impl HEkk {
 
     /// `invalidateBasisArtifacts()`.
     pub fn invalidate_basis_artifacts(&mut self) {
+        self.node_factor_error = None;
+        self.exact_node_values = false;
         let s = &mut self.status_;
         s.has_ar_matrix = false;
         s.has_dual_steepest_edge_weights = false;
@@ -560,6 +600,7 @@ impl HEkk {
             LpAction::NewBasis => self.invalidate_basis(),
             LpAction::NewCols => self.clear(),
             LpAction::NewRows => {
+                self.clear_node_bases();
                 if K_EXTEND_INVERT_WHEN_ADDING_ROWS {
                     self.clear_ekk_data();
                 } else {
@@ -567,9 +608,10 @@ impl HEkk {
                 }
             }
             LpAction::DelCols | LpAction::DelNonbasicCols | LpAction::DelRows => self.clear(),
-            LpAction::DelRowsBasisOk => {}
+            LpAction::DelRowsBasisOk => self.clear_node_bases(),
             LpAction::ScaledCol | LpAction::ScaledRow => self.invalidate_basis_matrix(),
             LpAction::Backtracking => {
+                self.exact_node_values = false;
                 self.status_.has_ar_matrix = false;
                 self.status_.has_fresh_rebuild = false;
                 self.status_.has_dual_objective_value = false;
@@ -621,7 +663,11 @@ impl HEkk {
         // left empty (libstdc++).
         self.lp_ = incumbent_lp.move_out();
         incumbent_lp.is_moved_ = true;
-        self.status_.has_ar_matrix = false;
+        if !self.node_reoptimization || self.simplex_in_scaled_space_ != self.lp_.is_scaled_ {
+            self.node_factor_error = None;
+            self.status_.has_ar_matrix = false;
+            self.exact_node_values = false;
+        }
         self.simplex_in_scaled_space_ = self.lp_.is_scaled_;
         self.set_pointers(Some(callback), Some(options), Some(timer));
         self.initialise_ekk();
@@ -837,6 +883,11 @@ impl HEkk {
     /// `getSolution()`.
     pub fn get_solution(&mut self) -> HighsSolution {
         let mut solution = HighsSolution::default();
+        self.get_solution_into(&mut solution);
+        solution
+    }
+
+    pub(super) fn get_solution_into(&mut self, solution: &mut HighsSolution) {
         let num_row = self.lp_.num_row_;
         let num_col = self.lp_.num_col_;
         for i_row in 0..num_row {
@@ -862,7 +913,6 @@ impl HEkk {
         }
         solution.value_valid = true;
         solution.dual_valid = true;
-        solution
     }
 
     /// `getHighsBasis(use_lp)`.
@@ -1004,6 +1054,7 @@ impl HEkk {
         self.initialise_simplex_lp_random_vectors();
         self.simplex_nla_.clear();
         self.nla_lp_incumbent_ = false;
+        self.exact_node_values = false;
         self.clear_bad_basis_change(BadBasisChangeReason::All);
         self.status_.initialised_for_new_lp = true;
     }
@@ -1045,16 +1096,44 @@ impl HEkk {
 impl HEkk {
     /// `initialiseForSolve()`.
     pub fn initialise_for_solve(&mut self) {
+        let reuse_values = self.node_reoptimization && self.status_.has_invert
+            && std::mem::take(&mut self.exact_node_values);
         let _ = self.initialise_simplex_lp_basis_and_factor(false);
         self.update_simplex_options();
         self.initialise_simplex_lp_random_vectors();
-        self.initialise_partitioned_rowwise_matrix();
+        if !self.node_reoptimization {
+            self.initialise_partitioned_rowwise_matrix();
+        }
         self.allocate_work_and_base_arrays();
+        let same_cost = reuse_values && self.info_.work_cost_.iter().zip(&self.lp_.col_cost_)
+            .all(|(&old, &cost)| old == self.lp_.sense_ as HighsInt as f64 * cost);
         self.initialise_cost(SimplexAlgorithm::Primal, K_SOLVE_PHASE_UNKNOWN, false);
         self.initialise_bound(SimplexAlgorithm::Primal, K_SOLVE_PHASE_UNKNOWN, false);
-        self.initialise_nonbasic_value_and_move();
-        self.compute_primal();
-        self.compute_dual();
+        let mut changes = NodeBoundChanges::default();
+        if reuse_values {
+            self.initialise_nonbasic_values(Some(&mut changes));
+        } else {
+            self.initialise_nonbasic_value_and_move();
+        }
+        let reused_primal = reuse_values
+            && (changes.is_empty() || self.try_update_node_primal(&changes));
+        if reused_primal {
+            self.node_reopt_stats.primal_reuses += 1;
+            for (row, &basic) in self.basis_.basic_index_.iter().enumerate() {
+                self.info_.base_lower_[row] = self.info_.work_lower_[u(basic)];
+                self.info_.base_upper_[row] = self.info_.work_upper_[u(basic)];
+            }
+        } else {
+            self.node_reopt_stats.primal_rebuilds += u64::from(self.node_reoptimization);
+            self.compute_primal();
+        }
+        if same_cost {
+            self.node_reopt_stats.dual_reuses += 1;
+        } else {
+            self.node_reopt_stats.dual_rebuilds += u64::from(self.node_reoptimization);
+            self.compute_dual();
+        }
+        self.prepared_node_phase2 = reused_primal && same_cost;
         self.compute_simplex_infeasible();
         self.compute_dual_objective_value(2);
         self.compute_primal_objective_value();
@@ -1087,6 +1166,10 @@ impl HEkk {
     pub fn update_simplex_options(&mut self) {
         let options = self.options_.clone().expect("options_");
         let o = options.borrow();
+        if self.node_reoptimization && self.info_.dual_edge_weight_strategy != o.simplex_dual_edge_weight_strategy {
+            self.info_.dual_edge_weight_strategy = o.simplex_dual_edge_weight_strategy;
+            self.status_.has_dual_steepest_edge_weights = false;
+        }
         self.info_.dual_simplex_cost_perturbation_multiplier = o.dual_simplex_cost_perturbation_multiplier;
         self.info_.primal_simplex_bound_perturbation_multiplier = o.primal_simplex_bound_perturbation_multiplier;
     }
@@ -1343,8 +1426,20 @@ impl HEkk {
         {
             refactor = false;
             if error_tolerance > 0.0 {
-                let solution_error = self.factor_solve_error();
-                refactor = solution_error > error_tolerance;
+                // A well-separated check is still valid for the same
+                // factor. Close cases are checked in the current solve.
+                let reuse_check = self.node_reoptimization
+                    && self.node_factor_error.is_some_and(|error| error <= error_tolerance / 8.0);
+                if reuse_check {
+                    self.node_reopt_stats.factor_checks_reused += 1;
+                } else {
+                    let solution_error = self.factor_solve_error();
+                    if self.node_reoptimization {
+                        self.node_reopt_stats.factor_checks += 1;
+                        self.node_factor_error = solution_error.is_finite().then_some(solution_error);
+                    }
+                    refactor = solution_error > error_tolerance;
+                }
             }
         }
         refactor
@@ -1355,6 +1450,7 @@ impl HEkk {
         if self.status_.has_fresh_invert {
             return 0;
         }
+        self.node_factor_error = None;
         self.clear_bad_basis_change(BadBasisChangeReason::All);
         self.analysis_.simplex_timer_start(crate::simplex::simplex_timer::INVERT_CLOCK, 0);
         let rank_deficiency = {
@@ -1380,6 +1476,7 @@ impl HEkk {
         }
         self.info_.update_count = 0;
         self.simplex_stats_.num_invert += 1;
+        self.node_reopt_stats.factorizations += u64::from(self.node_reoptimization);
         rank_deficiency
     }
 
@@ -1404,10 +1501,37 @@ impl HEkk {
             self.analysis_.simplex_timer_start(DSE_IZ_CLOCK, 0);
         }
         let num_row = self.lp_.num_row_;
-        let mut row_ep = HVector::default();
-        row_ep.setup(num_row);
-        for i_row in 0..num_row {
-            self.dual_edge_weight_[u(i_row)] = self.compute_dual_steepest_edge_weight(i_row, &mut row_ep);
+        let fast_weights = self.node_reoptimization && !self.analysis_.analyse_factor_time;
+        let row_counts = if fast_weights {
+            self.simplex_nla_.factor_.small_inverse_row_norms(&mut self.dual_edge_weight_)
+        } else {
+            None
+        };
+        if let Some(row_counts) = row_counts {
+            for count in row_counts {
+                let mut density = self.info_.row_ep_density;
+                self.update_operation_result_density(count as f64 / num_row as f64, &mut density);
+                self.info_.row_ep_density = density;
+            }
+        } else {
+            let mut row_ep = HVector::default();
+            row_ep.setup(num_row);
+            for i_row in 0..num_row {
+                let single_weight = if fast_weights {
+                    self.simplex_nla_.factor_.single_row_weight(i_row)
+                } else {
+                    None
+                };
+                self.dual_edge_weight_[u(i_row)] = if let Some(weight) = single_weight {
+                    let mut density = self.info_.row_ep_density;
+                    self.update_operation_result_density(1.0 / num_row as f64, &mut density);
+                    self.info_.row_ep_density = density;
+                    weight
+                } else {
+                    self.node_reopt_stats.edge_weight_btrans += u64::from(self.node_reoptimization);
+                    self.compute_dual_steepest_edge_weight(i_row, &mut row_ep)
+                };
+            }
         }
         if self.analysis_.analyse_simplex_time {
             self.analysis_.simplex_timer_stop(SIMPLEX_IZ_DSE_WT_CLOCK, 0);
@@ -1886,6 +2010,10 @@ impl HEkk {
 
     /// `initialiseNonbasicValueAndMove()`.
     pub fn initialise_nonbasic_value_and_move(&mut self) {
+        self.initialise_nonbasic_values(None);
+    }
+
+    fn initialise_nonbasic_values(&mut self, mut changes: Option<&mut NodeBoundChanges>) {
         let num_tot = u(self.lp_.num_col_ + self.lp_.num_row_);
         for i_var in 0..num_tot {
             if self.basis_.nonbasic_flag_[i_var] == 0 {
@@ -1915,6 +2043,12 @@ impl HEkk {
                 (0.0, K_NONBASIC_MOVE_ZE)
             };
             self.basis_.nonbasic_move_[i_var] = mv;
+            if let Some(changes) = &mut changes {
+                let previous = self.info_.work_value_[i_var];
+                if previous != value {
+                    changes.push(i_var, value - previous);
+                }
+            }
             self.info_.work_value_[i_var] = value;
         }
     }
@@ -2050,15 +2184,58 @@ impl HEkk {
         self.analysis_.simplex_timer_stop(PRICE_FULL_CLOCK, 0);
     }
 
+    /// Update the basic values from a small change in nonbasic values.
+    /// Full reconstruction periodically bounds drift across a node path.
+    fn try_update_node_primal(&mut self, changes: &NodeBoundChanges) -> bool {
+        const MAX_UPDATES_WITHOUT_REBUILD: u8 = 8;
+        let Some(changes) = changes.as_slice() else { return false };
+        if self.node_delta_count >= MAX_UPDATES_WITHOUT_REBUILD {
+            return false;
+        }
+        let num_col = u(self.lp_.num_col_);
+        let matrix = &self.lp_.a_matrix_;
+        let mut delta = std::mem::take(&mut self.rhs_workspace);
+        delta.reset_rhs(self.lp_.num_row_);
+        for &(col, change) in changes {
+            if col < num_col {
+                for k in u(matrix.start_[col])..u(matrix.start_[col + 1]) {
+                    delta.array[u(matrix.index_[k])] += matrix.value_[k] * change;
+                }
+            } else {
+                delta.array[col - num_col] += change;
+            }
+        }
+        delta.count = -1;
+        delta.re_index();
+        if delta.count != 0 {
+            self.ftran(&mut delta, self.info_.primal_col_density);
+            self.node_reopt_stats.delta_ftrans += 1;
+        }
+        let tolerance = self.opt().primal_feasibility_tolerance;
+        let safe = self.info_.base_value_.iter().zip(&delta.array).all(|(&x, &dx)| {
+            dx.is_finite() && (x - dx).is_finite()
+                && f64::EPSILON * f64::from(MAX_UPDATES_WITHOUT_REBUILD) * (x.abs() + dx.abs())
+                    <= tolerance * 0.125
+        });
+        if safe {
+            for (x, &dx) in self.info_.base_value_.iter_mut().zip(&delta.array) {
+                *x -= dx;
+            }
+            self.node_delta_count += 1;
+        }
+        self.rhs_workspace = delta;
+        safe
+    }
+
     /// `computePrimal()`.
     pub fn compute_primal(&mut self) {
+        self.node_delta_count = 0;
         use crate::simplex::simplex_timer::COMPUTE_PRIMAL_CLOCK;
         self.analysis_.simplex_timer_start(COMPUTE_PRIMAL_CLOCK, 0);
         let num_row = self.lp_.num_row_;
         let num_col = self.lp_.num_col_;
-        let mut primal_col = HVector::default();
-        primal_col.setup(num_row);
-        primal_col.clear();
+        let mut primal_col = std::mem::take(&mut self.rhs_workspace);
+        primal_col.reset_rhs(num_row);
         for i in 0..num_col + num_row {
             if self.basis_.nonbasic_flag_[u(i)] != 0 && self.info_.work_value_[u(i)] != 0.0 {
                 self.lp_.a_matrix_.collect_aj(&mut primal_col, i, self.info_.work_value_[u(i)]);
@@ -2086,6 +2263,7 @@ impl HEkk {
         self.info_.num_primal_infeasibilities = K_HIGHS_ILLEGAL_INFEASIBILITY_COUNT;
         self.info_.max_primal_infeasibility = K_HIGHS_ILLEGAL_INFEASIBILITY_MEASURE;
         self.info_.sum_primal_infeasibilities = K_HIGHS_ILLEGAL_INFEASIBILITY_MEASURE;
+        self.rhs_workspace = primal_col;
         self.analysis_.simplex_timer_stop(COMPUTE_PRIMAL_CLOCK, 0);
     }
 
@@ -2093,9 +2271,8 @@ impl HEkk {
     pub fn compute_dual(&mut self) {
         use crate::simplex::simplex_timer::COMPUTE_DUAL_CLOCK;
         self.analysis_.simplex_timer_start(COMPUTE_DUAL_CLOCK, 0);
-        let mut dual_col = HVector::default();
-        dual_col.setup(self.lp_.num_row_);
-        dual_col.clear();
+        let mut dual_col = std::mem::take(&mut self.rhs_workspace);
+        dual_col.reset_rhs(self.lp_.num_row_);
         for i_row in 0..self.lp_.num_row_ {
             let v = u(self.basis_.basic_index_[u(i_row)]);
             let value = self.info_.work_cost_[v] + self.info_.work_shift_[v];
@@ -2111,8 +2288,8 @@ impl HEkk {
         }
         if dual_col.count != 0 {
             self.full_btran(&mut dual_col);
-            let mut dual_row = HVector::default();
-            dual_row.setup(self.lp_.num_col_);
+            let mut dual_row = std::mem::take(&mut self.price_workspace);
+            dual_row.reset_rhs(self.lp_.num_col_);
             self.full_price(&dual_col, &mut dual_row);
             let nc = u(self.lp_.num_col_);
             for i in 0..nc {
@@ -2121,7 +2298,9 @@ impl HEkk {
             for i in nc..num_tot {
                 self.info_.work_dual_[i] -= dual_col.array[i - nc];
             }
+            self.price_workspace = dual_row;
         }
+        self.rhs_workspace = dual_col;
         self.info_.num_dual_infeasibilities = K_HIGHS_ILLEGAL_INFEASIBILITY_COUNT;
         self.info_.max_dual_infeasibility = K_HIGHS_ILLEGAL_INFEASIBILITY_MEASURE;
         self.info_.sum_dual_infeasibilities = K_HIGHS_ILLEGAL_INFEASIBILITY_MEASURE;
@@ -2210,6 +2389,7 @@ impl HEkk {
     pub fn update_factor_chain(&mut self, columns: &[&HVector], row_eps: &[&HVector], i_rows: &[HighsInt], hint: &mut HighsInt) {
         use crate::simplex::simplex_timer::UPDATE_FACTOR_CLOCK;
         use crate::util::hfactor_const::K_SYNTHETIC_TICK_REINVERSION_MIN_UPDATE_COUNT;
+        self.node_factor_error = None;
         self.analysis_.simplex_timer_start(UPDATE_FACTOR_CLOCK, 0);
         {
             let fm = if self.factor_matrix_scaled { FactorMatrix::of(&self.scaled_a_matrix_) } else { FactorMatrix::of(&self.lp_.a_matrix_) };
@@ -2834,6 +3014,8 @@ impl HEkk {
             return HighsStatus::Error;
         }
         self.simplex_nla_.get_invert();
+        self.node_factor_error = None;
+        self.exact_node_values = false;
         self.basis_ = self.simplex_nla_.simplex_iterate_.basis_.clone();
         if !self.simplex_nla_.simplex_iterate_.dual_edge_weight_.is_empty() {
             self.dual_edge_weight_ = self.simplex_nla_.simplex_iterate_.dual_edge_weight_.clone();
@@ -2849,34 +3031,40 @@ impl HEkk {
         use crate::cxx::{max, min};
         let num_col = self.lp_.num_col_;
         let num_row = self.lp_.num_row_;
-        let mut btran_rhs = HVector::default();
-        let mut ftran_rhs = HVector::default();
-        btran_rhs.setup(num_row);
-        ftran_rhs.setup(num_row);
+        let reuse = self.node_reoptimization;
+        let (mut ftran_rhs, mut btran_rhs, (mut solution_nonzero, mut btran_scattered_rhs)) = if reuse {
+            (std::mem::take(&mut self.rhs_workspace), std::mem::take(&mut self.price_workspace),
+             std::mem::take(&mut self.factor_check_workspace))
+        } else {
+            Default::default()
+        };
+        btran_rhs.reset_rhs(num_row);
+        ftran_rhs.reset_rhs(num_row);
         let mut random = HighsRandom::new(1);
         ftran_rhs.clear();
         let ideal_solution_num_nz: HighsInt = 50;
         let solution_num_nz = min(ideal_solution_num_nz, (num_row + 1) / 2);
-        let mut solution_value: Vec<f64> = Vec::new();
-        let mut solution_index: Vec<HighsInt> = Vec::new();
-        let mut solution_nonzero = vec![0i8; u(num_row)];
-        loop {
-            let i_row = random.integer_sup(num_row);
-            if solution_nonzero[u(i_row)] != 0 {
-                continue;
+        let mut values = [0.0; 50];
+        let mut indices = [0; 50];
+        let solution_value = &mut values[..u(solution_num_nz)];
+        let solution_index = &mut indices[..u(solution_num_nz)];
+        solution_nonzero.resize(u(num_row), 0);
+        solution_nonzero.fill(0);
+        for (index, sample) in solution_index.iter_mut().zip(solution_value.iter_mut()) {
+            let mut i_row = random.integer_sup(num_row);
+            while solution_nonzero[u(i_row)] != 0 {
+                i_row = random.integer_sup(num_row);
             }
             let value = random.fraction();
-            solution_value.push(value);
-            solution_index.push(i_row);
+            *index = i_row;
+            *sample = value;
             solution_nonzero[u(i_row)] = 1;
             let i_col = self.basis_.basic_index_[u(i_row)];
             self.lp_.a_matrix_.collect_aj(&mut ftran_rhs, i_col, value);
-            if solution_value.len() as HighsInt == solution_num_nz {
-                break;
-            }
         }
         btran_rhs.clear();
-        let mut btran_scattered_rhs = vec![0.0; u(num_col + num_row)];
+        btran_scattered_rhs.resize(u(num_col + num_row), 0.0);
+        btran_scattered_rhs.fill(0.0);
         for ix in 0..solution_value.len() {
             let i_row = solution_index[ix];
             let ar = &self.ar_matrix_;
@@ -2908,6 +3096,11 @@ impl HEkk {
         let mut btran_solution_error = 0.0;
         for ix in 0..solution_value.len() {
             btran_solution_error = max((btran_rhs.array[u(solution_index[ix])] - solution_value[ix]).abs(), btran_solution_error);
+        }
+        if reuse {
+            self.rhs_workspace = ftran_rhs;
+            self.price_workspace = btran_rhs;
+            self.factor_check_workspace = (solution_nonzero, btran_scattered_rhs);
         }
         max(ftran_solution_error, btran_solution_error)
     }
@@ -3695,9 +3888,17 @@ impl HEkk {
             self.log_user(HighsLogType::Error, "Error in simplex NLA data\n", &[]);
             return self.return_from_ekk_solve(HighsStatus::Error);
         }
+        let keep_parent_basis = std::mem::take(&mut self.keep_parent_basis);
         // (report_initial_basis is false in the original.)
         if self.model_status_ == HighsModelStatus::Optimal {
+            self.remember_node_values();
             return self.return_from_ekk_solve(HighsStatus::Ok);
+        }
+        if self.node_reoptimization {
+            self.initialise_partitioned_rowwise_matrix();
+            if keep_parent_basis && self.prepared_node_phase2 && self.info_.num_dual_infeasibilities == 0 {
+                self.remember_prepared_node();
+            }
         }
         let mut return_status = HighsStatus::Ok;
         let algorithm_name: &[u8];
@@ -3735,7 +3936,7 @@ impl HEkk {
                         Arg::I(self.info_.num_concurrency as i32 as i64),
                     ],
                 );
-            } else {
+            } else if self.opt().log_options.output_flag() {
                 let parallel_on = self.opt().parallel == K_HIGHS_ON_STRING;
                 let dual_name = self.simplex_strategy_to_string(K_SIMPLEX_STRATEGY_DUAL);
                 let serial: &[u8] = if parallel_on { b"serial " } else { b"" };
@@ -3769,19 +3970,21 @@ impl HEkk {
         if return_status == HighsStatus::Error {
             return self.return_from_ekk_solve(return_status);
         }
-        self.log_dev(
-            HighsLogType::Info,
-            &format!(
-                "%s simplex solver returns %{hf} primal and %{hf} dual infeasibilities: Status %s\n",
-                hf = crate::util::highs_int::HIGHSINT_FORMAT
-            ),
-            &[
-                Arg::S(algorithm_name),
-                Arg::I(self.info_.num_primal_infeasibilities as i64),
-                Arg::I(self.info_.num_dual_infeasibilities as i64),
-                Arg::S(util_model_status_to_string(self.model_status_).as_bytes()),
-            ],
-        );
+        if self.opt().log_options.output_flag() {
+            self.log_dev(
+                HighsLogType::Info,
+                &format!(
+                    "%s simplex solver returns %{hf} primal and %{hf} dual infeasibilities: Status %s\n",
+                    hf = crate::util::highs_int::HIGHSINT_FORMAT
+                ),
+                &[
+                    Arg::S(algorithm_name),
+                    Arg::I(self.info_.num_primal_infeasibilities as i64),
+                    Arg::I(self.info_.num_dual_infeasibilities as i64),
+                    Arg::S(util_model_status_to_string(self.model_status_).as_bytes()),
+                ],
+            );
+        }
         if self.analysis_.analyse_simplex_summary_data {
             self.analysis_.summary_report();
         }
@@ -3791,7 +3994,25 @@ impl HEkk {
         if self.analysis_.analyse_factor_time {
             self.analysis_.report_factor_timer();
         }
+        if return_status == HighsStatus::Ok
+            && self.model_status_ == HighsModelStatus::Optimal
+            && self.exit_algorithm_ == SimplexAlgorithm::Dual
+            && self.status_.has_fresh_rebuild
+        {
+            self.remember_node_values();
+        }
         self.return_from_ekk_solve(return_status)
+    }
+
+    fn remember_node_values(&mut self) {
+        self.exact_node_values = self.node_reoptimization
+            && self.status_.has_invert
+            && !self.status_.is_dualized
+            && !self.status_.is_permuted
+            && !self.info_.bounds_shifted
+            && !self.info_.bounds_perturbed
+            && !self.info_.costs_shifted
+            && !self.info_.costs_perturbed;
     }
 
     /// `reportSimplexPhaseIterations(options_->log_options, iteration_count_,

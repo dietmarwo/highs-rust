@@ -162,9 +162,12 @@ impl<R: Real> HVectorBase<R> {
         self.count = 0;
         let n = self.size as usize;
         self.index.resize(n, 0);
-        self.array = vec![R::zero(); n];
-        self.cwork = vec![0; n + 6400];
-        self.iwork = vec![0; n * 4];
+        self.array.resize(n, R::zero());
+        self.array.fill(R::zero());
+        self.cwork.resize(n + 6400, 0);
+        self.cwork.fill(0);
+        self.iwork.resize(n * 4, 0);
+        self.iwork.fill(0);
         self.pack_count = 0;
         self.pack_index.resize(n, 0);
         self.pack_value.resize(n, R::zero());
@@ -177,13 +180,27 @@ impl<R: Real> HVectorBase<R> {
     pub fn clear(&mut self) {
         let dense_clear = self.count < 0 || self.count as f64 > self.size as f64 * 0.3;
         if dense_clear {
-            self.array = vec![R::zero(); self.size as usize];
+            self.array.resize(self.size as usize, R::zero());
+            self.array.fill(R::zero());
         } else {
             for i in 0..self.count as usize {
                 self.array[self.index[i] as usize] = R::zero();
             }
         }
         self.clear_scalars();
+    }
+
+    /// Reuse a solve workspace while resetting its right-hand side.
+    pub(crate) fn reset_rhs(&mut self, size: HighsInt) {
+        if self.size == size && self.array.len() == size as usize && !self.cwork.is_empty() {
+            // A packed factor solve may have left nonzeros outside the
+            // tracked indices. Start each assembled RHS from a dense zero.
+            self.array.fill(R::zero());
+            self.pack_count = 0;
+            self.clear_scalars();
+        } else {
+            self.setup(size);
+        }
     }
 
     /// `clearScalars()`.

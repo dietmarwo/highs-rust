@@ -215,7 +215,7 @@ fn programs() -> Vec<(&'static str, Prog, String)> {
         pass_lp(g8, &with_rows_no_nz);
         run_kept(g8, "rows without entries with presolve");
         pass_lp(g8, &edge_lp());
-        run_rejected(g8, "LP with presolve", "PresolveComponent");
+        run_kept(g8, "LP with presolve");
         set_double(g8, "time_limit", 1e-300);
         simple(g8, "clearSolver", 3);
         run_kept(g8, "presolve times out");
@@ -224,8 +224,8 @@ fn programs() -> Vec<(&'static str, Prog, String)> {
         });
         set_double(g8, "time_limit", 0.0);
         simple(g8, "clearSolver", 3);
-        run_rejected(g8, "no time limit", "PresolveComponent");
-        rejected(g8, "presolve() without a time limit", "PresolveComponent", |p| {
+        run_kept(g8, "zero time limit");
+        kept(g8, "presolve() at zero time limit", |p| {
             p.i(73);
         });
         set_double(g8, "time_limit", INF);

@@ -301,7 +301,7 @@ fn solve_lp_simplex_body(solver_object: &mut HighsLpSolverObject) -> HighsStatus
                 scaled_model_status = ekk_instance.model_status_;
                 highs_info.objective_function_value = ekk_instance.info_.primal_objective_value;
                 highs_info.simplex_iteration_count = ekk_instance.iteration_count_;
-                *solver_object.solution_ = ekk_instance.get_solution();
+                ekk_instance.get_solution_into(solver_object.solution_);
                 *solver_object.basis_ = ekk_instance.get_highs_basis(&ekk_instance.lp_);
                 // (The basis is valid: asserted.)
                 highs_info.basis_validity = K_BASIS_VALIDITY_VALID as HighsInt;
@@ -499,7 +499,7 @@ fn solve_lp_simplex_body(solver_object: &mut HighsLpSolverObject) -> HighsStatus
         scaled_model_status = ekk_instance.model_status_;
         highs_info.objective_function_value = ekk_instance.info_.primal_objective_value;
         highs_info.simplex_iteration_count = ekk_instance.iteration_count_;
-        *solver_object.solution_ = ekk_instance.get_solution();
+        ekk_instance.get_solution_into(solver_object.solution_);
         *solver_object.basis_ = ekk_instance.get_highs_basis(&ekk_instance.lp_);
         // (The basis is valid: asserted.)
         highs_info.basis_validity = K_BASIS_VALIDITY_VALID as HighsInt;

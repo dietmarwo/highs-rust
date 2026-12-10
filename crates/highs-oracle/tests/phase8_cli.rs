@@ -763,6 +763,72 @@ fn edge(t: &mut Tally, label: &str, files: &[(&str, &[u8])], allow: Allow, args:
 }
 
 #[test]
+fn highs_cli_forcing_rows_match() {
+    let mut t = Tally::default();
+    let lp = b"Minimize\n obj: x - y + z - w\nSubject To\n a: x + y + z >= 6\n b: x + w <= 5\nBounds\n 0 <= x <= 2\n 0 <= y <= 2\n 0 <= z <= 2\n 0 <= w <= 10\nEnd\n";
+    for (mode, limit) in [("choose", -1), ("on", 1), ("on", -1)] {
+        let options = format!(
+            "threads = 1\ntimeless_log = on\npresolve = {mode}\npresolve_rule_logging = on\npresolve_reduction_limit = {limit}\n"
+        );
+        assert_eq!(
+            edge(
+                &mut t,
+                "forcing row and dependent singleton",
+                &[("forcing.lp", lp), ("o.set", options.as_bytes())],
+                Allow::default(),
+                &["--options_file", "o.set", "--solution_file", "s.sol", "--write_basis_file", "b.bas", "forcing.lp"],
+            ),
+            Some(0)
+        );
+    }
+}
+
+#[test]
+fn highs_cli_implied_row_prefixes_match() {
+    let mut t = Tally::default();
+    let forward = b"Minimize\n obj: - x + y + z\nSubject To\n a: x + y <= 4\n b: x + z <= 14\nBounds\n 0 <= x <= 10\n 0 <= y <= 10\n 0 <= z <= 10\nEnd\n";
+    let changed = b"Minimize\n obj: - x - 2 y - 3 u - 4 v + z + q1 + q2 + q3 + q4\nSubject To\n a: x + y <= 9\n b: u + v <= 10\n c: x + u + z <= 4\n d: y + v + z <= 5\nBounds\n 0 <= x <= 10\n 0 <= y <= 10\n 0 <= u <= 10\n 0 <= v <= 10\n 0 <= z <= 10\n q1 = 1\n q2 = 1\n q3 = 1\n q4 = 1\nEnd\n";
+    let dual_fixing = 1 << highs_rust::lp_data::hconst::K_PRESOLVE_RULE_DUAL_FIXING;
+    for (model, limit, mask) in [(forward.as_slice(), 1, 0), (changed.as_slice(), 5, dual_fixing)] {
+        let options = format!(
+            "threads = 1\ntimeless_log = on\npresolve = choose\npresolve_rule_logging = on\npresolve_reduction_limit = {limit}\npresolve_rule_off = {mask}\n"
+        );
+        assert_eq!(
+            edge(
+                &mut t,
+                "implied-bound row prefix",
+                &[("implied.lp", model), ("o.set", options.as_bytes())],
+                Allow::default(),
+                &["--options_file", "o.set", "--solution_file", "s.sol", "--write_basis_file", "b.bas", "implied.lp"],
+            ),
+            Some(0)
+        );
+    }
+}
+
+#[test]
+fn highs_cli_linked_doubletons_match() {
+    let mut t = Tally::default();
+    let lp = b"Maximize\n obj: 2 x - y + z\nSubject To\n a: x - 3 y = 1\n b: y + z = 5\n c: x + z = 9\nBounds\n 0 <= x <= 10\n 0 <= y <= 10\n 0 <= z <= 10\nEnd\n";
+    let afiro = inst("afiro.mps");
+    for (model, limit) in [("chain.lp", -1), ("chain.lp", 2), (afiro.as_str(), 3)] {
+        let options = format!(
+            "threads = 1\ntimeless_log = on\npresolve = choose\npresolve_rule_logging = on\npresolve_reduction_limit = {limit}\n"
+        );
+        assert_eq!(
+            edge(
+                &mut t,
+                "linked and later doubletons",
+                &[("chain.lp", lp), ("o.set", options.as_bytes())],
+                Allow::default(),
+                &["--options_file", "o.set", "--solution_file", "s.sol", "--write_basis_file", "b.bas", model],
+            ),
+            Some(0)
+        );
+    }
+}
+
+#[test]
 fn highs_cli_edges_match() {
     let mut t = Tally::default();
     let afiro = inst("afiro.mps");
@@ -874,9 +940,9 @@ fn highs_cli_edges_match() {
     );
 
     // Each command-line option, valid and invalid
-    let presolve_stub = outside(&["PresolveComponent"]);
+    let main_presolve_stub = outside(&["HPresolve main LP passes"]);
     for v in ["off", "on", "choose", "sometimes", "OFF"] {
-        let a = if v == "on" || v == "choose" { presolve_stub.clone() } else { none.clone() };
+        let a = if v == "on" || v == "choose" { main_presolve_stub.clone() } else { none.clone() };
         edge(&mut t, &format!("--presolve {v}"), &[base], a, &["--options_file", "o.set", "--presolve", v, &afiro]);
     }
     for v in ["simplex", "choose", "ipm", "ipx", "hipo", "pdlp", "qpasm", "bogus"] {
@@ -1065,8 +1131,8 @@ fn highs_cli_edges_match() {
         "s.sol",
         &adlittle,
     ]);
-    edge(&mut t, "presolve on, LP", &[base], presolve_stub.clone(), &["--options_file", "o.set", "--presolve", "on", &afiro]);
-    edge(&mut t, "write_presolved_model_file", &[("o.set", format!("{BASE}write_presolved_model_file = p.mps\n").as_bytes())], presolve_stub.clone(), &[
+    edge(&mut t, "presolve on, LP", &[base], none.clone(), &["--options_file", "o.set", "--presolve", "on", &afiro]);
+    edge(&mut t, "write_presolved_model_file", &[("o.set", format!("{BASE}write_presolved_model_file = p.mps\n").as_bytes())], none.clone(), &[
         "--options_file",
         "o.set",
         &afiro,
@@ -1075,7 +1141,7 @@ fn highs_cli_edges_match() {
         &mut t,
         "write_presolved_model_file, empty LP",
         &[("o.set", format!("{BASE}write_presolved_model_file = p.mps\n").as_bytes()), ("e.mps", EMPTY_MPS)],
-        presolve_stub.clone(),
+        none.clone(),
         &["--options_file", "o.set", "e.mps"],
     );
     // Upstream finds the infeasibility in the presolve component (Phase 9)
@@ -1083,7 +1149,7 @@ fn highs_cli_edges_match() {
         &mut t,
         "presolved model of inconsistent bounds",
         &[("o.set", format!("{BASE}write_presolved_model_file = p.mps\n").as_bytes()), ("bb.lp", INCONSISTENT_LP)],
-        presolve_stub.clone(),
+        none.clone(),
         &["--options_file", "o.set", "bb.lp"],
     );
     // presolve() returns an error before its component
@@ -1096,7 +1162,7 @@ fn highs_cli_edges_match() {
         &mut t,
         "presolved model at time limit 0",
         &[("o.set", format!("{BASE}write_presolved_model_file = p.mps\n").as_bytes())],
-        presolve_stub.clone(),
+        none.clone(),
         &["--options_file", "o.set", "--time_limit", "0", &afiro],
     );
     // 1e-300 is below any elapsed time: the MPS reader already stops

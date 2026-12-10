@@ -16,6 +16,7 @@ pub mod hsimplex;
 pub mod hsimplex_debug;
 pub mod hsimplex_nla;
 pub mod hsimplex_report;
+mod node_basis;
 pub mod simplex_const;
 pub mod simplex_struct;
 pub mod simplex_timer;

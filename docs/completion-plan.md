@@ -69,7 +69,31 @@ The `presolve/` directory has 27 source files. `HPresolve.cpp` alone has 5,166 l
 |---|---|---:|---|---|
 | **9a** | `HighsPostsolveStack` (3.1k). `HPresolve` for an LP (`mipsolver == nullptr`): the driver, initial sweep, singletons, doubleton equations, dominated columns, dual fixing, parallel rows and columns, dependent equations, sparsify, aggregator, zero-cost singletons, column stuffing, the analysis log. `PresolveComponent`. The presolve and postsolve stubs in `Highs` (inside `run`, and the public `presolve()` and `postsolve()`), `getPresolvedLp`, `writePresolvedModel`. | 9k | The same sequence of reductions (rule and index); the reduced LP bitwise; postsolved solution and basis bitwise; `presolve_rule_off` for every rule; then **the Phase 8 gates again with `presolve = choose` and `on`**, and the CLI gate with default presolve. | — |
 | **9b** | The MIP side of `HPresolve`: `HighsHashTree`, probing, clique-table presolve, enumeration, variable-bound aggregation, Fourier–Motzkin, implied integers, strengthening, and the MIP branches of the driver. | 7k | Reduction sequence and reduced MIP bitwise on the MIPs of `check/instances` (34 of its 93 MPS files have integer markers) and on the MIPLIB panel. | 11a |
-| **9c** | `ICrash`, `ICrashX`, `ICrashUtil` (1.1k). Only reached with the `icrash` options. | 1k | Iteration trace of ICrash; the crash basis bitwise. | 9a |
+| **9c** | `ICrash`, `ICrashX`, `ICrashUtil` (1.1k). Only reached with the `icrash` options. | 1k | Iteration trace of ICrash; the crash basis bitwise. | 9a, 10c for the crash basis |
+
+The Phase 9a simplex route is qualified on the pinned 43-LP corpus with
+`presolve = choose` and `on`. The gate compares ordered reduction tags and
+affected original indices, the reduced LP, model accounting, and recovered
+solutions and bases. Explicit LP relaxation is also exercised by the oracle.
+The LP driver supports sparsification and nearly parallel equation additions
+when solving without basis recovery. Both paths have dedicated bitwise tests.
+The developer tests cover LP aggregation, parallel rows and columns, and
+column stuffing. The diagnostic Fourier–Motzkin entry point and the MIP
+dominance, clique and implication rules remain with 9b and 11a. Phase 9c
+has the numerical ICrash path. Qualifying the returned crash basis requires
+the IPX crossover called from `ICrashX::callCrossover`.
+
+**Structure of 9a (open decision).** The 9a code (about 5,800 lines
+in `presolve/`) is a results-exact reimplementation, not a port that
+follows `HPresolve.cpp` and `HighsPostsolveStack.cpp` function by
+function as rule R1 asks. The driver is split into segments
+(`initial_rows`, `columns`, `late`, `aggregator`, `sparsify`), and the
+postsolve stack is a Rust `Reduction` list instead of the C++ byte
+stack. The gate compares results bitwise, but a later upstream change
+cannot be mapped line by line, and 9b (the MIP branches of the same
+driver) has no C++-shaped code to extend. Either 9a is re-ported
+function by function before 9b, or R1 gets a documented exception for
+presolve. ICrash (9c) follows R1.
 
 Hazards to expect:
 

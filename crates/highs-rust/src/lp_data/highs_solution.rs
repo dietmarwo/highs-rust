@@ -188,7 +188,17 @@ pub fn get_kkt_failures(
     info.primal_solution_status = K_SOLUTION_STATUS_NONE as HighsInt;
     info.dual_solution_status = K_SOLUTION_STATUS_NONE as HighsInt;
     info.invalidate_kkt();
-    let effective_costs = get_effective_costs(lp, options);
+    let effective_costs;
+    let m = &lp.a_matrix_;
+    let has_free_singleton = lp.col_lower_.iter().zip(&lp.col_upper_).enumerate()
+        .any(|(c, (&lo, &hi))| lo == -K_HIGHS_INF && hi == K_HIGHS_INF
+            && lp.col_cost_[c] != 0.0 && m.start_[c + 1] - m.start_[c] == 1);
+    let effective_costs = if has_free_singleton {
+        effective_costs = get_effective_costs(lp, options);
+        &effective_costs
+    } else {
+        &lp.col_cost_
+    };
     if have_primal_solution {
         info.num_primal_infeasibilities = 0;
         info.max_primal_infeasibility = 0.0;
@@ -279,23 +289,24 @@ pub fn get_kkt_failures(
                 integrality = HighsVarType::Continuous;
             }
             dual *= sense;
-            let f = get_variable_kkt_failures(
-                tol.primal_feasibility,
-                tol.dual_feasibility,
-                mip_feasibility_tolerance,
-                lower,
-                upper,
-                value,
-                dual,
-                integrality,
-            );
             if pass == 0 {
-                if f.at_status == K_HIGHS_SOLUTION_LO {
+                let active = kkt_active_bound(lower, upper, value, tol.primal_feasibility);
+                if active == K_HIGHS_SOLUTION_LO {
                     info.active_bound_norm = max(lower.abs(), info.active_bound_norm);
-                } else if f.at_status == K_HIGHS_SOLUTION_UP {
+                } else if active == K_HIGHS_SOLUTION_UP {
                     info.active_bound_norm = max(upper.abs(), info.active_bound_norm);
                 }
             } else {
+                let f = get_variable_kkt_failures(
+                    tol.primal_feasibility,
+                    tol.dual_feasibility,
+                    mip_feasibility_tolerance,
+                    lower,
+                    upper,
+                    value,
+                    dual,
+                    integrality,
+                );
                 let primal_infeasibility = f.primal_infeasibility;
                 if primal_infeasibility > 0.0 {
                     if primal_infeasibility > tol.primal_feasibility {
@@ -508,6 +519,19 @@ pub struct VariableKktFailures {
     pub mid_status: u8,
 }
 
+fn kkt_active_bound(lower: f64, upper: f64, value: f64, primal_tolerance: f64) -> u8 {
+    let lower_residual = (lower - value).abs();
+    if lower_residual * lower_residual <= primal_tolerance {
+        return K_HIGHS_SOLUTION_LO;
+    }
+    let upper_residual = (value - upper).abs();
+    if upper_residual * upper_residual <= primal_tolerance {
+        K_HIGHS_SOLUTION_UP
+    } else {
+        K_HIGHS_SOLUTION_NO
+    }
+}
+
 /// `getVariableKktFailures(primal_feasibility_tolerance,
 /// dual_feasibility_tolerance, mip_feasibility_tolerance, lower, upper,
 /// value, dual, integrality, ...)`: whether the value is at a bound or on
@@ -527,16 +551,7 @@ pub fn get_variable_kkt_failures(
         primal_infeasibility: infeasibility(lower, value, upper, primal_feasibility_tolerance).1,
         ..Default::default()
     };
-    f.at_status = K_HIGHS_SOLUTION_NO;
-    let mut bound_residual = (lower - value).abs();
-    if bound_residual * bound_residual <= primal_feasibility_tolerance {
-        f.at_status = K_HIGHS_SOLUTION_LO;
-    } else {
-        bound_residual = (value - upper).abs();
-        if bound_residual * bound_residual <= primal_feasibility_tolerance {
-            f.at_status = K_HIGHS_SOLUTION_UP;
-        }
-    }
+    f.at_status = kkt_active_bound(lower, upper, value, primal_feasibility_tolerance);
     f.mid_status = K_HIGHS_SOLUTION_NO;
     if lower < upper {
         let length = upper - lower;

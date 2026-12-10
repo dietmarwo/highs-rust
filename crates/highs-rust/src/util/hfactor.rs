@@ -307,10 +307,11 @@ fn solve_hyper(
         }
         let mut hi_ = i_trans;
         let mut hk = h_start[u(hi_)];
+        let mut end = h_end_at(hi_);
         let mut n_stack: HighsInt = -1;
         list_mark[u(hi_)] = 1;
         loop {
-            if hk < h_end_at(hi_) {
+            if hk < end {
                 let hi_sub = h_lookup[u(h_index[u(hk)])];
                 hk += 1;
                 if list_mark[u(hi_sub)] == 0 {
@@ -321,9 +322,10 @@ fn solve_hyper(
                     iwork[stack_base + u(n_stack)] = hk;
                     hi_ = hi_sub;
                     hk = h_start[u(hi_)];
+                    end = h_end_at(hi_);
                     if hi_ >= h_size {
                         count_pivot += 1;
-                        count_entry += h_end_at(hi_) - h_start[u(hi_)];
+                        count_entry += end - hk;
                     }
                 }
             } else {
@@ -335,6 +337,7 @@ fn solve_hyper(
                 hk = iwork[stack_base + u(n_stack)];
                 n_stack -= 1;
                 hi_ = iwork[stack_base + u(n_stack)];
+                end = h_end_at(hi_);
                 n_stack -= 1;
             }
         }
@@ -354,10 +357,11 @@ fn solve_hyper(
                 if pivot_multiplier.abs() > K_HIGHS_TINY {
                     rhs_index[u(rhs_count)] = pivot_row;
                     rhs_count += 1;
-                    let start = h_start[u(i)];
-                    let end = h_end_at(i);
-                    for k in start..end {
-                        rhs_array[u(h_index[u(k)])] -= pivot_multiplier * h_value[u(k)];
+                    let entries = u(h_start[u(i)])..u(h_end_at(i));
+                    if !entries.is_empty() {
+                        for (&row, &coefficient) in h_index[entries.clone()].iter().zip(&h_value[entries]) {
+                            rhs_array[u(row)] -= pivot_multiplier * coefficient;
+                        }
                     }
                 } else {
                     rhs_array[u(pivot_row)] = 0.0;
@@ -377,10 +381,11 @@ fn solve_hyper(
                     rhs_array[u(pivot_row)] = pivot_multiplier;
                     rhs_index[u(rhs_count)] = pivot_row;
                     rhs_count += 1;
-                    let start = h_start[u(i)];
-                    let end = h_end_at(i);
-                    for k in start..end {
-                        rhs_array[u(h_index[u(k)])] -= pivot_multiplier * h_value[u(k)];
+                    let entries = u(h_start[u(i)])..u(h_end_at(i));
+                    if !entries.is_empty() {
+                        for (&row, &coefficient) in h_index[entries.clone()].iter().zip(&h_value[entries]) {
+                            rhs_array[u(row)] -= pivot_multiplier * coefficient;
+                        }
                     }
                 } else {
                     rhs_array[u(pivot_row)] = 0.0;
@@ -713,6 +718,92 @@ impl HFactor {
         *vector = std::mem::take(&mut rhs.array);
         self.rhs_ = rhs;
         ft.stop(FACTOR_FTRAN, clock);
+    }
+
+    /// Squared norm of a row of the inverse when neither triangular
+    /// factor nor a subsequent update can spread its unit right-hand side.
+    pub(crate) fn single_row_weight(&self, row: HighsInt) -> Option<f64> {
+        if self.update_method != K_UPDATE_METHOD_FT || !self.pf_pivot_index.is_empty() {
+            return None;
+        }
+        let l = u(self.l_pivot_lookup[u(row)]);
+        let upper = u(self.u_pivot_lookup[u(row)]);
+        if self.lr_start[l] < self.lr_start[l + 1] || self.ur_start[upper] < self.ur_lastp[upper] {
+            return None;
+        }
+        let entry = 1.0 / self.u_pivot_value[upper];
+        if entry.is_finite() && entry.abs() > K_HIGHS_TINY {
+            Some(entry * entry)
+        } else {
+            None
+        }
+    }
+
+    /// Compute inverse row norms for a small, unupdated factor by solving
+    /// several independent unit right-hand sides together.
+    pub(crate) fn small_inverse_row_norms(&self, weights: &mut [f64]) -> Option<Vec<usize>> {
+        const BLOCK: usize = 8;
+        let n = u(self.num_row);
+        if !(BLOCK..=128).contains(&n) || self.update_method != K_UPDATE_METHOD_FT
+            || !self.pf_pivot_index.is_empty() || self.u_pivot_index.len() != n
+        {
+            return None;
+        }
+        let mut block = vec![[0.0_f64; BLOCK]; n];
+        let mut counts = vec![0; n];
+        for first in (0..n).step_by(BLOCK) {
+            block.fill([0.0; BLOCK]);
+            let active = BLOCK.min(n - first);
+            for k in 0..active {
+                block[first + k][k] = 1.0;
+            }
+            for (i, &row) in self.u_pivot_index.iter().enumerate() {
+                let pivot = self.u_pivot_value[i];
+                let mut values = block[u(row)];
+                for value in &mut values {
+                    *value = if value.abs() > K_HIGHS_TINY { *value / pivot } else { 0.0 };
+                }
+                block[u(row)] = values;
+                if values.iter().any(|&value| value != 0.0) {
+                    for entry in u(self.ur_start[i])..u(self.ur_lastp[i]) {
+                        let multiplier = self.ur_value[entry];
+                        let target = &mut block[u(self.ur_index[entry])];
+                        for k in 0..BLOCK {
+                            target[k] -= values[k] * multiplier;
+                        }
+                    }
+                }
+            }
+            for (i, &row) in self.l_pivot_index[..n].iter().enumerate().rev() {
+                let mut values = block[u(row)];
+                for value in &mut values {
+                    if value.abs() <= K_HIGHS_TINY {
+                        *value = 0.0;
+                    }
+                }
+                block[u(row)] = values;
+                if values.iter().any(|&value| value != 0.0) {
+                    for entry in u(self.lr_start[i])..u(self.lr_start[i + 1]) {
+                        let multiplier = self.lr_value[entry];
+                        let target = &mut block[u(self.lr_index[entry])];
+                        for k in 0..BLOCK {
+                            target[k] -= values[k] * multiplier;
+                        }
+                    }
+                }
+            }
+            let mut norm = [0.0; BLOCK];
+            let mut count = [0; BLOCK];
+            for values in &block {
+                for k in 0..BLOCK {
+                    norm[k] += values[k] * values[k];
+                    count[k] += usize::from(values[k] != 0.0);
+                }
+            }
+            weights[first..first + active].copy_from_slice(&norm[..active]);
+            counts[first..first + active].copy_from_slice(&count[..active]);
+        }
+        Some(counts)
     }
 
     /// `btranCall(vector, expected_density, clock)`.
@@ -1753,10 +1844,11 @@ impl HFactor {
                 if pivot_multiplier.abs() > K_HIGHS_TINY {
                     rhs.index[u(rhs_count)] = pivot_row;
                     rhs_count += 1;
-                    let start = self.l_start[u(i)];
-                    let end = self.l_start[u(i + 1)];
-                    for k in start..end {
-                        rhs.array[u(self.l_index[u(k)])] -= pivot_multiplier * self.l_value[u(k)];
+                    let entries = u(self.l_start[u(i)])..u(self.l_start[u(i + 1)]);
+                    if !entries.is_empty() {
+                        for (&row, &coefficient) in self.l_index[entries.clone()].iter().zip(&self.l_value[entries]) {
+                            rhs.array[u(row)] -= pivot_multiplier * coefficient;
+                        }
                     }
                 } else {
                     rhs.array[u(pivot_row)] = 0.0;
@@ -1881,8 +1973,13 @@ impl HFactor {
                         if i_logic >= self.num_row {
                             rhs_synthetic_tick += (end - start) as f64;
                         }
-                        for k in start..end {
-                            rhs.array[u(self.u_index[u(k)])] -= pivot_multiplier * self.u_value[u(k)];
+                        let entries = u(start)..u(end);
+                        if !entries.is_empty() {
+                            let indices = &self.u_index[entries.clone()];
+                            let values = &self.u_value[entries];
+                            for (&row, &coefficient) in indices.iter().zip(values) {
+                                rhs.array[u(row)] -= pivot_multiplier * coefficient;
+                            }
                         }
                     } else {
                         rhs.array[u(pivot_row)] = 0.0;

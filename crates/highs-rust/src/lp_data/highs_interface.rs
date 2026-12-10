@@ -1569,16 +1569,18 @@ impl Highs {
         } else {
             "changeRowsBounds reads past the end of the bounds"
         };
-        let lower = read_array(lower, u(num_bounds), what);
-        let upper = read_array(upper, u(num_bounds), what);
-        let mut local_lower = lower.clone();
-        let mut local_upper = upper.clone();
-        // If changing the bounds for a set, ensure that the set and data
-        // are in ascending order
-        if index_collection.is_set_ {
-            let n = index_collection.set_num_entries_;
+        let mut local_lower = read_array(lower, u(num_bounds), what);
+        let mut local_upper = read_array(upper, u(num_bounds), what);
+        // LP embedding submits strictly ascending sets. Keep sorting for
+        // arbitrary order and repeated indices as in the public API.
+        if index_collection.is_set_
+            && index_collection.set_[..u(index_collection.set_num_entries_)]
+                .windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            let lower = local_lower.clone();
+            let upper = local_upper.clone();
             crate::util::highs_sort::sort_set_data(
-                n,
+                index_collection.set_num_entries_,
                 &mut index_collection.set_,
                 Some(&lower),
                 Some(&upper),

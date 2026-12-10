@@ -215,11 +215,14 @@ pub fn solve_lp(solver_object: &mut HighsLpSolverObject, message: &str) -> Highs
     // iteration counts
     reset_model_status_and_highs_info_object(solver_object);
     {
-        let format = format!("{message}\n");
-        if format_reads_arguments(&format) {
+        if format_reads_arguments(message) {
             ub::note("solveLp: the message is a format string with a conversion");
         }
-        highs_log_user(&options_rc.borrow().log_options, HighsLogType::Info, &format, &[]);
+        let options = options_rc.borrow();
+        if options.log_options.output_flag() {
+            let format = format!("{message}\n");
+            highs_log_user(&options.log_options, HighsLogType::Info, &format, &[]);
+        }
     }
     if options_rc.borrow().highs_debug_level > K_HIGHS_DEBUG_LEVEL_MIN as HighsInt {
         // Shouldn't have to check validity of the LP since this is done when
