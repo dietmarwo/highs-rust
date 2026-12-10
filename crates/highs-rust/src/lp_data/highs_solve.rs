@@ -1319,7 +1319,14 @@ pub fn solve_mip(solver_object: &mut HighsMipSolverObject, _message: &str) -> Hi
             );
         }
     }
-    if !has_semi_variables
+    // The admitted route reproduces the reference's results, not its MIP
+    // log or improving-solution file, so it needs both switched off.
+    let quiet = {
+        let options = options_rc.borrow();
+        !options.log_options.output_flag() && options.mip_improving_solution_file.is_empty()
+    };
+    if quiet
+        && !has_semi_variables
         && !solver_object.solution_.value_valid
         && !(K_CALLBACK_MIP_SOLUTION..=K_CALLBACK_MIP_USER_SOLUTION)
             .any(|kind| solver_object.callback_.borrow().callback_active(kind))
@@ -1378,8 +1385,9 @@ fn finish_mip_reduced_to_empty(
     }
     solution.value_valid = true;
     options.primal_feasibility_tolerance = options.mip_feasibility_tolerance;
+    // solveMip calls getLpKktFailures with its defaults: no residuals.
     crate::lp_data::highs_solution::get_lp_kkt_failures(
-        options, model, solution, &HighsBasis::default(), info, None, true,
+        options, model, solution, &HighsBasis::default(), info, None, false,
     );
     *status = HighsModelStatus::Optimal;
     let call_status = check_optimality("MIP", options, info, status);

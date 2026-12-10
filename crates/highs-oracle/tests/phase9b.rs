@@ -278,7 +278,7 @@ fn public_mip_presolve_prefix_compacts_and_lifts_mixed_domains() {
     use highs_rust::lp_data::highs_status::HighsStatus as Call;
     use highs_rust::lp_data::hstruct::HighsSolution;
 
-    for kind in 0..4 {
+    for kind in 0..5 {
         let mut model = HighsLp::new();
         model.num_col_ = 3;
         model.num_row_ = 2;
@@ -310,6 +310,16 @@ fn public_mip_presolve_prefix_compacts_and_lifts_mixed_domains() {
             model.a_matrix_.index_ = vec![0, 0, 1];
             model.a_matrix_.value_ = vec![-2.0, 1.0, 2.0];
         }
+        if kind == 4 {
+            // An untouched integer column with fractional bounds: a
+            // reduction limit of one publishes its rounded domain.
+            model.num_col_ = 4;
+            model.col_cost_.push(0.0);
+            model.col_lower_.push(0.4);
+            model.col_upper_.push(7.6);
+            model.integrality_.push(HighsVarType::Integer);
+            model.a_matrix_.start_.push(2);
+        }
         let mut highs = Highs::new();
         assert_eq!(highs.set_option_value_bool("output_flag", false), Call::Ok);
         assert_eq!(highs.set_option_value_int("threads", 1), Call::Ok);
@@ -320,7 +330,7 @@ fn public_mip_presolve_prefix_compacts_and_lifts_mixed_domains() {
                 highs.set_option_value_int("presolve_reduction_limit", limit),
                 Call::Ok
             );
-            let mut reference = [0; 256];
+            let mut reference = [0; 512];
             // The pinned presolver runs the same model and publishes a complete transcript.
             let n =
                 unsafe { phase9b_mip_prefix(kind, limit, reference.as_mut_ptr(), reference.len()) };
@@ -369,9 +379,10 @@ fn public_mip_presolve_prefix_compacts_and_lifts_mixed_domains() {
                     assert_eq!(
                         solution.col_value,
                         match kind {
-                            1 => [5.0, -1.0, 4.0],
-                            3 => [1.0, 0.25, 4.0],
-                            _ => [3.0, 3.0, 4.0],
+                            1 => vec![5.0, -1.0, 4.0],
+                            3 => vec![1.0, 0.25, 4.0],
+                            4 => vec![3.0, 3.0, 4.0, 1.0],
+                            _ => vec![3.0, 3.0, 4.0],
                         }
                     );
                     rust.push(u64::from(solution.value_valid));
@@ -420,6 +431,54 @@ fn public_mip_presolve_prefix_compacts_and_lifts_mixed_domains() {
                         info.mip_node_count as u64,
                         info.simplex_iteration_count as u64,
                     ]);
+                    // The whole info record, the dual and basis flags.
+                    rust.extend([
+                        info.valid as i64 as u64,
+                        info.simplex_iteration_count as i64 as u64,
+                        info.ipm_iteration_count as i64 as u64,
+                        info.crossover_iteration_count as i64 as u64,
+                        info.pdlp_iteration_count as i64 as u64,
+                        info.qp_iteration_count as i64 as u64,
+                        info.primal_solution_status as i64 as u64,
+                        info.dual_solution_status as i64 as u64,
+                        info.basis_validity as i64 as u64,
+                        info.centring_status as i64 as u64,
+                        info.mip_node_count as i64 as u64,
+                        info.num_primal_infeasibilities as i64 as u64,
+                        info.num_semi_infeasibilities as i64 as u64,
+                        info.num_dual_infeasibilities as i64 as u64,
+                        info.num_relative_primal_infeasibilities as i64 as u64,
+                        info.num_relative_dual_infeasibilities as i64 as u64,
+                        info.num_primal_residual_errors as i64 as u64,
+                        info.num_dual_residual_errors as i64 as u64,
+                        info.num_relative_primal_residual_errors as i64 as u64,
+                        info.num_relative_dual_residual_errors as i64 as u64,
+                        info.num_complementarity_violations as i64 as u64,
+                    ]);
+                    rust.extend([
+                        info.objective_function_value.to_bits(),
+                        info.mip_dual_bound.to_bits(),
+                        info.mip_gap.to_bits(),
+                        info.max_integrality_violation.to_bits(),
+                        info.max_primal_infeasibility.to_bits(),
+                        info.sum_primal_infeasibilities.to_bits(),
+                        info.max_semi_infeasibility.to_bits(),
+                        info.sum_semi_infeasibilities.to_bits(),
+                        info.max_dual_infeasibility.to_bits(),
+                        info.sum_dual_infeasibilities.to_bits(),
+                        info.max_relative_primal_infeasibility.to_bits(),
+                        info.max_relative_dual_infeasibility.to_bits(),
+                        info.max_primal_residual_error.to_bits(),
+                        info.max_dual_residual_error.to_bits(),
+                        info.max_relative_primal_residual_error.to_bits(),
+                        info.max_relative_dual_residual_error.to_bits(),
+                        info.max_complementarity_violation.to_bits(),
+                        info.primal_dual_objective_error.to_bits(),
+                        // (primal_dual_integral integrates the gap over
+                        // wall-clock time)
+                    ]);
+                    rust.push(u64::from(point.dual_valid));
+                    rust.push(u64::from(cold.get_basis().valid));
                 }
             }
             assert_eq!(
@@ -429,4 +488,69 @@ fn public_mip_presolve_prefix_compacts_and_lifts_mixed_domains() {
             );
         }
     }
+}
+
+/// The MIP routes are admitted only where they reproduce the reference
+/// completely; elsewhere they must report the missing port.
+#[test]
+fn mip_routes_outside_the_admitted_domain_report_not_ported() {
+    use highs_rust::embed::{guarded, Outside};
+    use highs_rust::highs::Highs;
+    use highs_rust::lp_data::highs_status::HighsStatus as Call;
+    use std::panic::AssertUnwindSafe;
+    let instances =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../upstream/HiGHS/check/instances");
+    let not_ported = |result: Result<Call, Outside>, what: &str| match result {
+        Err(Outside::NotPorted(text)) => assert!(text.contains(what), "{text}"),
+        other => panic!("expected not ported ({what}), got {other:?}"),
+    };
+    // With presolve off, HPresolve still runs scaleMIP on return. For
+    // flugpl it transforms columns, and the pinned release reports Reduced.
+    let mut highs = Highs::new();
+    assert_eq!(highs.set_option_value_bool("output_flag", false), Call::Ok);
+    assert_eq!(highs.set_option_value_int("threads", 1), Call::Ok);
+    assert_eq!(highs.set_option_value_string("presolve", "off"), Call::Ok);
+    assert_ne!(highs.read_model(instances.join("flugpl.mps").to_str().unwrap()), Call::Error);
+    not_ported(guarded(AssertUnwindSafe(|| highs.presolve())), "scaleMIP");
+    // The same model with presolve off but no column to transform: egout
+    // is published unchanged, as the reference does.
+    let mut highs = Highs::new();
+    assert_eq!(highs.set_option_value_bool("output_flag", false), Call::Ok);
+    assert_eq!(highs.set_option_value_int("threads", 1), Call::Ok);
+    assert_eq!(highs.set_option_value_string("presolve", "off"), Call::Ok);
+    assert_ne!(highs.read_model(instances.join("egout.mps").to_str().unwrap()), Call::Error);
+    assert_eq!(guarded(AssertUnwindSafe(|| highs.presolve())).ok(), Some(Call::Ok));
+    // A MIP that presolve reduces to empty: the cold route reproduces the
+    // reference's results but not its MIP report, so it needs output off.
+    let mut model = highs_rust::lp_data::highs_lp::HighsLp::default();
+    model.num_col_ = 2;
+    model.num_row_ = 1;
+    model.offset_ = 0.25;
+    model.col_cost_ = vec![2.0, -3.0];
+    model.col_lower_ = vec![0.01, -10.0];
+    model.col_upper_ = vec![5.99, 10.0];
+    model.integrality_ = vec![
+        highs_rust::lp_data::hconst::HighsVarType::Integer,
+        highs_rust::lp_data::hconst::HighsVarType::Continuous,
+    ];
+    model.row_lower_ = vec![f64::NEG_INFINITY];
+    model.row_upper_ = vec![-4.1];
+    model.set_matrix_dimensions();
+    model.a_matrix_.start_ = vec![0, 1, 1];
+    model.a_matrix_.index_ = vec![0];
+    model.a_matrix_.value_ = vec![-2.0];
+    for (output, file) in [(true, ""), (false, "mip-improving.sol")] {
+        let mut cold = Highs::new();
+        assert_eq!(cold.set_option_value_bool("output_flag", output), Call::Ok);
+        assert_eq!(cold.set_option_value_bool("log_to_console", false), Call::Ok);
+        assert_eq!(cold.set_option_value_int("threads", 1), Call::Ok);
+        assert_eq!(cold.set_option_value_string("mip_improving_solution_file", file), Call::Ok);
+        assert_ne!(cold.pass_model_lp(model.clone()), Call::Error);
+        not_ported(guarded(AssertUnwindSafe(|| cold.run())), "HighsMipSolver (Phase 11)");
+    }
+    let mut cold = Highs::new();
+    assert_eq!(cold.set_option_value_bool("output_flag", false), Call::Ok);
+    assert_eq!(cold.set_option_value_int("threads", 1), Call::Ok);
+    assert_ne!(cold.pass_model_lp(model), Call::Error);
+    assert_eq!(guarded(AssertUnwindSafe(|| cold.run())).ok(), Some(Call::Ok));
 }

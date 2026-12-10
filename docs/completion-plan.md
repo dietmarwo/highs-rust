@@ -27,9 +27,9 @@ Companions: [docs/implementation-context.md](implementation-context.md), [docs/l
 | 6 | Basis factorisation | 5.7k | ✅ |
 | 7 | Simplex (dual with SIP and PAMI, primal) | 20.2k | ✅ |
 | 8 | LP driver: `Highs` class, model changes, analysis API, IIS, CLI | 21.0k | ✅ (9 December) |
-| 9 | Presolve, postsolve, ICrash | 18.0k | open |
-| 10 | IPX, basiclu, crossover | 23.0k | open |
-| 11 | MIP, symmetry | 34.2k | open |
+| 9 | Presolve, postsolve, ICrash | 18.0k | 9a done; 9b prefix (10 December) |
+| 10 | IPX, basiclu, crossover | 23.0k | 10a done (10 December) |
+| 11 | MIP, symmetry | 34.2k | 11a started (10 December) |
 | 12 | QP (QUASS) | 5.1k | open |
 | 13 | PDLP on CPU | 13.2k | open |
 | 14 | HiPO with AMD, METIS, RCM, QDLDL, BLAS routines | 27.3k | optional, undecided |
@@ -43,6 +43,31 @@ What exists in Rust: 109 files and 71,700 lines in the library, 1,000 in the CLI
 - 21 unreached Phase 8 mutants wait for later phases (presolve, IPX, MIP, a callback type). Each names what it needs; they are rerun when that phase lands.
 - Upstream drafts H23 to H72 are written and not filed.
 - No CI yet.
+
+**MIP checkpoint (10 December 2026).** BasicLU and IPX's BasicLU
+wrapper and sparse-matrix routines (10a), parts of the 11a data
+structures and a first MIP presolve prefix (9b) are merged; see
+`docs/checkpoints/mip-basiclu-2026-12-10.md`. Two points from the
+review:
+
+- The MIP presolve prefix extends the 9a structure, so the R1 decision
+  above covers it too. The cold MIP route (a MIP the prefix reduces to
+  empty) is not a port of `HighsMipSolver::run` and `cleanupSolve`: it
+  rebuilds their results. It is admitted only with output off and no
+  improving-solution file; with output on it reports "not ported",
+  because the MIP report and the solving report are not ported.
+- With presolve off, `HPresolve` still runs `scaleMIP`. The port checks
+  whether that would transform a column and otherwise publishes the
+  incumbent, as the reference does; when it would, the port reports
+  "not ported".
+- Gate gaps found by mutants: no 10a or 11a input reaches the IPX
+  refactor decision's update-cost threshold (`update_cost() > 1.0`), the
+  clique table's single-literal fixing, the implications' variable bound
+  at the column's upper bound, or the `HighsHashTree` merge threshold.
+  The first three match the C++ on reading. The `HighsHashTree` port
+  keeps the leaf size classes as a capacity on one leaf type (an enum
+  in place of tagged pointers), so its merge rule is written differently
+  from the C++; it needs its own iteration-order gate in 9b.
 
 ## 3. Method: what stays and what is added
 

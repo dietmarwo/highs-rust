@@ -170,6 +170,16 @@ extern "C" std::size_t phase9b_mip_prefix(int kind, HighsInt limit,
     model.a_matrix_.index_ = {0, 0, 1};
     model.a_matrix_.value_ = {-2, 1, 2};
   }
+  if (kind == 4) {
+    // An untouched integer column with fractional bounds: a reduction
+    // limit of one publishes its rounded domain.
+    model.num_col_ = 4;
+    model.col_cost_.push_back(0);
+    model.col_lower_.push_back(.4);
+    model.col_upper_.push_back(7.6);
+    model.integrality_.push_back(HighsVarType::kInteger);
+    model.a_matrix_.start_.push_back(2);
+  }
   highs.passModel(model);
   Words words;
   words.push_back(static_cast<HighsInt>(highs.presolve()));
@@ -225,6 +235,49 @@ extern "C" std::size_t phase9b_mip_prefix(int kind, HighsInt limit,
       mip_prefix_double(words, info.mip_gap);
       words.push_back(info.mip_node_count);
       words.push_back(info.simplex_iteration_count);
+      // The whole info record, the dual and basis flags.
+      words.push_back(static_cast<std::int64_t>(info.valid));
+      words.push_back(static_cast<std::int64_t>(info.simplex_iteration_count));
+      words.push_back(static_cast<std::int64_t>(info.ipm_iteration_count));
+      words.push_back(static_cast<std::int64_t>(info.crossover_iteration_count));
+      words.push_back(static_cast<std::int64_t>(info.pdlp_iteration_count));
+      words.push_back(static_cast<std::int64_t>(info.qp_iteration_count));
+      words.push_back(static_cast<std::int64_t>(info.primal_solution_status));
+      words.push_back(static_cast<std::int64_t>(info.dual_solution_status));
+      words.push_back(static_cast<std::int64_t>(info.basis_validity));
+      words.push_back(static_cast<std::int64_t>(info.centring_status));
+      words.push_back(static_cast<std::int64_t>(info.mip_node_count));
+      words.push_back(static_cast<std::int64_t>(info.num_primal_infeasibilities));
+      words.push_back(static_cast<std::int64_t>(info.num_semi_infeasibilities));
+      words.push_back(static_cast<std::int64_t>(info.num_dual_infeasibilities));
+      words.push_back(static_cast<std::int64_t>(info.num_relative_primal_infeasibilities));
+      words.push_back(static_cast<std::int64_t>(info.num_relative_dual_infeasibilities));
+      words.push_back(static_cast<std::int64_t>(info.num_primal_residual_errors));
+      words.push_back(static_cast<std::int64_t>(info.num_dual_residual_errors));
+      words.push_back(static_cast<std::int64_t>(info.num_relative_primal_residual_errors));
+      words.push_back(static_cast<std::int64_t>(info.num_relative_dual_residual_errors));
+      words.push_back(static_cast<std::int64_t>(info.num_complementarity_violations));
+      mip_prefix_double(words, info.objective_function_value);
+      mip_prefix_double(words, info.mip_dual_bound);
+      mip_prefix_double(words, info.mip_gap);
+      mip_prefix_double(words, info.max_integrality_violation);
+      mip_prefix_double(words, info.max_primal_infeasibility);
+      mip_prefix_double(words, info.sum_primal_infeasibilities);
+      mip_prefix_double(words, info.max_semi_infeasibility);
+      mip_prefix_double(words, info.sum_semi_infeasibilities);
+      mip_prefix_double(words, info.max_dual_infeasibility);
+      mip_prefix_double(words, info.sum_dual_infeasibilities);
+      mip_prefix_double(words, info.max_relative_primal_infeasibility);
+      mip_prefix_double(words, info.max_relative_dual_infeasibility);
+      mip_prefix_double(words, info.max_primal_residual_error);
+      mip_prefix_double(words, info.max_dual_residual_error);
+      mip_prefix_double(words, info.max_relative_primal_residual_error);
+      mip_prefix_double(words, info.max_relative_dual_residual_error);
+      mip_prefix_double(words, info.max_complementarity_violation);
+      mip_prefix_double(words, info.primal_dual_objective_error);
+      // (primal_dual_integral integrates the gap over wall-clock time)
+      words.push_back(candidate.dual_valid);
+      words.push_back(cold.getBasis().valid);
     }
   }
   if (capacity >= words.size()) std::copy(words.begin(), words.end(), out);
