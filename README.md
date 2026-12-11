@@ -1,3 +1,5 @@
+![highs-rust: linear and mixed-integer optimization in Rust](docs/images/banner.png)
+
 # highs-rust
 
 An exact, layer-by-layer Rust port of the [HiGHS](https://github.com/ERGO-Code/HiGHS) optimization suite, pinned to HiGHS v1.16.1. Each layer is accepted only when differential tests against the compiled C++ original show identical behaviour.
