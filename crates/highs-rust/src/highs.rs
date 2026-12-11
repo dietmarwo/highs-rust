@@ -236,6 +236,9 @@ pub struct Highs {
 
     pub(crate) ekk_instance_: HEkk,
     pub(crate) rust_node_reoptimization_: bool,
+    pub(crate) rust_serial_mip_: bool,
+    pub(crate) mip_subproblem_: bool,
+    pub(crate) mip_incumbent_tolerances_: Option<(f64, f64)>,
     pub(crate) assessed_node_matrix_: Option<[u64; 7]>,
 
     pub(crate) presolve_log_: HighsPresolveLog,
@@ -294,6 +297,9 @@ impl Highs {
             standard_form_matrix_: HighsSparseMatrix::new(),
             ekk_instance_: HEkk::new(),
             rust_node_reoptimization_: false,
+            rust_serial_mip_: false,
+            mip_subproblem_: false,
+            mip_incumbent_tolerances_: None,
             assessed_node_matrix_: None,
             presolve_log_: HighsPresolveLog::default(),
             profiling_: None,

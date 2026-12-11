@@ -14,7 +14,7 @@ An exact, layer-by-layer Rust port of the [HiGHS](https://github.com/ERGO-Code/H
 - [LOG-phase8.md](LOG-phase8.md): work log for Phase 8
 - [LOG.md](LOG.md): what was done, with results
 
-**Status:** Phases 1–8 of 15 are done. The port solves LPs with simplex through the `Highs` class and the `highs` program. Phases 9, 10 and 11 are in progress.
+**Status:** Phases 1–8 of 15 are done. The port solves LPs with simplex through the `Highs` class and the `highs` program. Phases 9, 10 and 11 are in progress; an opt-in serial MIP backend exists.
 
 - **Phases 1–4:** the scalar kernels, every container and sort, options and logging, and all of HiGHS's file I/O. That covers both MPS readers, the LP reader, both writers, the reader dispatch, matrix pictures and compressed input (cargo feature `zlib`).
 - **Phase 5:** the data model and the LP and model utilities.
@@ -54,20 +54,22 @@ An exact, layer-by-layer Rust port of the [HiGHS](https://github.com/ERGO-Code/H
   port (rule R1): it rebuilds the LP rules in segments and keeps the
   postsolve stack as a Rust list of reductions. Its results are gated
   bitwise; see the completion plan.
-  MIP presolve (9b) has its first prefix: the initial scans for integer
-  domains, redundant and singleton rows, fixed and empty columns, and
-  activity-based fixing. A MIP these scans reduce to empty is solved
-  without the MIP solver, with output off only (the MIP report is not
-  ported). Any other MIP still reports "not ported".
-- **Phase 10:** 10a is done: BasicLU (factorization, solves, updates,
-  the object interface) and IPX's BasicLU wrapper and sparse-matrix
-  routines, gated by paired runs against the pinned C code. IPX (10b)
-  comes next.
-- **Phase 11:** 11a has started: parts of the domain (row activities,
-  propagation, rollback), the clique table, implications, the conflict
-  pool, pseudocosts, the GF(k) solver, the dynamic row matrix and
-  `HighsHashTree`, gated by component programs. None of it is wired
-  into a MIP solve yet.
+  MIP presolve (9b) runs the initial scans and most MIP passes
+  (probing, dominated columns, enumeration, Fourier–Motzkin elimination,
+  coefficient strengthening, `scaleMIP`). Its written model matches the
+  reference on 65 of 71 frozen MIPLIB inputs and on all but two of the
+  MIPs in `check/instances`; see the completion plan. With developer
+  logging on, MIP presolve reports "not ported". A MIP that presolve
+  reduces to empty is solved without the search, with output off only.
+- **Phase 10:** 10a is done: BasicLU and IPX's BasicLU wrapper and
+  sparse-matrix routines. 10b has started: IPX runs for analytic
+  centring (weighted crash basis, centring replays); any other IPX solve
+  reports "not ported".
+- **Phase 11:** 11a ported parts of the MIP data structures. 11b adds a
+  serial MIP backend: root LP, separation, heuristics and tree search.
+  It does not yet replay the reference's search, so it runs only when
+  the port-only option `rust_serial_mip` is on (off by default); without
+  it, a MIP that needs a search reports "not ported".
 
 All of it is gated against the reference library; see the work logs above. Upstream bug reports found on the way are drafted in `docs/upstream/`.
 

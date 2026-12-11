@@ -77,6 +77,10 @@ impl PresolveMatrix {
         usize::try_from(self.next[slot]).ok()
     }
 
+    pub(super) fn append_row(&mut self) {
+        self.roots.push(-1);
+    }
+
     pub(super) fn row_head(&self, row: usize) -> usize {
         debug_assert!(self.roots[row] >= 0);
         self.roots[row] as usize

@@ -1,0 +1,81 @@
+diff --git a/crates/highs-rust/src/presolve/initial_rows/mip_probing.rs b/crates/highs-rust/src/presolve/initial_rows/mip_probing.rs
+index cc1ef41..47f7b03 100644
+--- a/crates/highs-rust/src/presolve/initial_rows/mip_probing.rs
++++ b/crates/highs-rust/src/presolve/initial_rows/mip_probing.rs
+@@ -26,13 +26,14 @@ pub(super) struct ProbingState {
+ pub(super) struct ProbingWork {
+     completed: usize,
+     budget: usize,
++    removed_columns: usize,
+     early_abort: bool,
+     column_probes: Vec<HighsInt>,
+ }
+ 
+ impl ProbingWork {
+     pub(super) fn new(columns: usize) -> Self {
+-        Self { completed: 0, budget: 1000, early_abort: false, column_probes: vec![0; columns] }
++        Self { completed: 0, budget: 1000, removed_columns: 0, early_abort: false, column_probes: vec![0; columns] }
+     }
+ 
+     pub(super) fn can_repeat(&self, size_reduction: f64) -> bool {
+@@ -297,16 +298,19 @@ impl RowScan<'_> {
+                 return Visit::Unsupported;
+             }
+         }
++        let mut substituted = 0;
+         for substitution in implications.substitutions() {
+             if domain.fixed_value(substitution.substcol).is_some() {
+                 continue;
+             }
+             let col = columns[substitution.substcol as usize] as usize;
+             let stay = columns[substitution.staycol as usize] as usize;
++            let present = !self.deleted_cols[col];
+             let result = self.replace_mip_column(col, stay, substitution.offset, substitution.scale);
+             if result != Visit::Continue {
+                 return result;
+             }
++            substituted += usize::from(present && self.deleted_cols[col]);
+         }
+         for substitution in cliques.substitutions() {
+             if domain.fixed_value(substitution.substcol).is_some() {
+@@ -315,10 +319,15 @@ impl RowScan<'_> {
+             let col = columns[substitution.substcol as usize] as usize;
+             let stay = columns[substitution.replace.col as usize] as usize;
+             let (offset, scale) = if substitution.replace.val { (0.0, 1.0) } else { (1.0, -1.0) };
++            let present = !self.deleted_cols[col];
+             let result = self.replace_mip_column(col, stay, offset, scale);
+             if result != Visit::Continue {
+                 return result;
+             }
++            substituted += usize::from(present && self.deleted_cols[col]);
++        }
++        if probe {
++            self.probing_work.removed_columns += substituted;
+         }
+         let (lower, upper) = domain.bounds();
+         for (index, &col) in columns.iter().enumerate() {
+@@ -405,6 +414,7 @@ impl RowScan<'_> {
+         };
+         fixed_from_changes(&mut fixed, &mut changed, domain);
+         let start_fixed = fixed;
++        let prior_removed = self.probing_work.removed_columns;
+         let mut removed = implications.substitutions().len() + cliques.substitutions().len();
+         for (_, _, _, col) in order {
+             if cliques.substitution(col).is_some() || !domain.is_binary(col) {
+@@ -444,7 +454,7 @@ impl RowScan<'_> {
+             if new_removed > removed {
+                 self.probing_work.budget += removed;
+                 if !self.subproblem {
+-                    queried_limit += 100 * (new_removed + start_fixed) as i64 + 1000 * new_cliques;
++                    queried_limit += 100 * (new_removed + start_fixed + prior_removed) as i64 + 1000 * new_cliques;
+                 }
+                 removed = new_removed;
+                 failed = 0;
+@@ -461,6 +471,7 @@ impl RowScan<'_> {
+                 return Visit::Infeasible;
+             }
+         }
++        self.probing_work.removed_columns += fixed;
+         Visit::Continue
+     }
+ 

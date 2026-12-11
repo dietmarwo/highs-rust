@@ -35,6 +35,12 @@ void trace(Dump& o, Highs& h) {
         ids.insert(ids.end(), {r.row, r.col});
         break;
       }
+      case Tag::kLinearTransform: {
+        Stack::LinearTransform r;
+        values.pop(r);
+        ids.push_back(r.col);
+        break;
+      }
       case Tag::kDoubletonEquation: {
         Stack::DoubletonEquation r;
         values.pop(scratch);
@@ -181,6 +187,88 @@ char* release_dump(const Dump& o, size_t* size) {
   return result;
 }
 }  // namespace
+
+extern "C" char* oracle9b_mip_snapshot(const char* path, int64_t limit,
+                                      bool presolve, size_t* size) {
+  Dump out;
+  Highs highs;
+  setup(highs, limit, 0);
+  if (!presolve) highs.setOptionValue("presolve", "off");
+  if (highs.readModel(path) != HighsStatus::kError) {
+    out.i("presolve", static_cast<int>(highs.presolve()));
+    presolved(out, highs);
+    if (highs.getModelPresolveStatus() == HighsPresolveStatus::kReducedToEmpty) {
+      out.i("postsolve", static_cast<int>(highs.postsolve(HighsSolution{})));
+      solved(out, highs);
+    }
+  }
+  return release_dump(out, size);
+}
+
+extern "C" char* oracle9b_fourier_motzkin(std::size_t* size) {
+  Highs highs;
+  const int64_t rules = ((int64_t{1} << kPresolveRuleCount) - 1) ^
+                        (int64_t{1} << kPresolveRuleFourierMotzkin);
+  setup(highs, 1, rules);
+  HighsLp model;
+  model.num_col_ = 3;
+  model.num_row_ = 2;
+  model.col_cost_ = {0., -3., -2.};
+  model.col_lower_ = {-kHighsInf, 0., 0.};
+  model.col_upper_ = {kHighsInf, 1., 1.};
+  model.row_lower_ = {-kHighsInf, 2.25};
+  model.row_upper_ = {4.75, kHighsInf};
+  model.integrality_ = {HighsVarType::kContinuous, HighsVarType::kInteger,
+                        HighsVarType::kInteger};
+  model.setMatrixDimensions();
+  model.a_matrix_.start_ = {0, 2, 3, 4};
+  model.a_matrix_.index_ = {0, 1, 0, 1};
+  model.a_matrix_.value_ = {1., 1., 2.5, -1.};
+  highs.passModel(model);
+  Dump out;
+  out.i("presolve", static_cast<int>(highs.presolve()));
+  presolved(out, highs);
+  HighsSolution point;
+  point.col_value = {1., 0.};
+  point.value_valid = true;
+  out.i("postsolve", static_cast<int>(highs.postsolve(point)));
+  solved(out, highs);
+  return release_dump(out, size);
+}
+
+extern "C" char* oracle9b_variable_bound_aggregation(bool upper,
+                                                   std::size_t* size) {
+  Highs highs;
+  const int64_t rules = ((int64_t{1} << kPresolveRuleCount) - 1) ^
+                        (int64_t{1} << kPresolveRuleEnumeration);
+  setup(highs, -1, rules);
+  HighsLp model;
+  model.num_col_ = 3;
+  model.num_row_ = 3;
+  model.col_cost_ = {upper ? -1. : 1., -5., -6.};
+  model.col_lower_ = {0., 0., 0.};
+  model.col_upper_ = {10., 1., 1.};
+  model.row_lower_ = {-kHighsInf, upper ? -kHighsInf : 0.,
+                      upper ? -kHighsInf : 0.};
+  model.row_upper_ = {1., upper ? 10. : kHighsInf, upper ? 10. : kHighsInf};
+  model.integrality_ = {HighsVarType::kContinuous, HighsVarType::kInteger,
+                        HighsVarType::kInteger};
+  model.setMatrixDimensions();
+  model.a_matrix_.start_ = {0, 2, 4, 6};
+  model.a_matrix_.index_ = {1, 2, 1, 0, 2, 0};
+  model.a_matrix_.value_ = {1., 1., upper ? 3.25 : -3.25, 1.,
+                            upper ? 4.125 : -4.125, 1.};
+  highs.passModel(model);
+  Dump out;
+  out.i("presolve", static_cast<int>(highs.presolve()));
+  presolved(out, highs);
+  HighsSolution point;
+  point.col_value = {upper ? 54. : 26., 1., 0.};
+  point.value_valid = true;
+  out.i("postsolve", static_cast<int>(highs.postsolve(point)));
+  solved(out, highs);
+  return release_dump(out, size);
+}
 
 extern "C" char* oracle9a_lp(const char* path, int64_t limit, int64_t rules,
                             int flags, int rule_test, size_t* size) {

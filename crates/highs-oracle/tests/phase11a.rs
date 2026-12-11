@@ -3,8 +3,232 @@
 use highs_oracle::ffi::oracle_highsint_bytes;
 use highs_rust::mip::highs_domain_change::{HighsBoundType, HighsDomainChange};
 use highs_rust::mip::highs_dynamic_row_matrix::HighsDynamicRowMatrix;
+use highs_rust::mip::highs_node_queue::{HighsNodeQueue, OpenNode};
+use highs_rust::util::highs_cdouble::HighsCDouble;
 use highs_rust::util::highs_int::HighsInt;
 use highs_rust::util::highs_random::HighsRandom;
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct QueueOperation {
+    kind: i32,
+    column: HighsInt,
+    depth: HighsInt,
+    marker: HighsInt,
+    a: f64,
+    b: f64,
+}
+
+extern "C" {
+    fn phase11a_node_queue(
+        ops: *const QueueOperation,
+        len: usize,
+        out: *mut u64,
+        capacity: usize,
+    ) -> usize;
+    fn phase11a_objective(kind: i32, out: *mut u64, capacity: usize) -> usize;
+    fn phase11a_queue_domain(out: *mut u64, capacity: usize) -> usize;
+}
+
+#[test]
+fn objective_packing_lattice_and_relaxation_cutoff_match_cpp() {
+    use highs_rust::lp_data::hconst::HighsVarType::{Continuous, ImplicitInteger, Integer};
+    use highs_rust::lp_data::highs_lp::HighsLp;
+    use highs_rust::mip::highs_objective_function::HighsObjectiveFunction;
+    for kind in 0..4 {
+        let mut model = HighsLp::new();
+        model.num_col_ = 8;
+        model.col_cost_ = if kind == 0 {
+            vec![0.0; 8]
+        } else {
+            vec![3.0, 1.5, 0.0, -0.5, 0.25, 0.0, -0.75, 4.0]
+        };
+        if kind == 1 {
+            model.col_cost_[2] = 2.0;
+        }
+        if kind == 2 {
+            model.col_cost_[6] = 2.0_f64.sqrt();
+        }
+        model.col_lower_ = vec![0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        model.col_upper_ = vec![7.0, 1.0, 2.0, 1.0, 4.0, 1.0, 3.0, 1.0];
+        model.integrality_ = vec![Integer, Integer, Continuous, Integer, ImplicitInteger, Continuous, Integer, Integer];
+        let mut objective = HighsObjectiveFunction::new(&model);
+        objective.check_integrality(1e-9);
+        let mut rust = vec![objective.binary_count() as u64, objective.integral_scale().to_bits()];
+        rust.extend(objective.columns().iter().map(|&col| col as u64));
+        rust.extend(objective.costs().iter().map(|value| value.to_bits()));
+        for cutoff in [4.0, -0.75, 1e11, f64::INFINITY] {
+            rust.push(objective.lp_objective_limit(cutoff, 1e-6).to_bits());
+        }
+        let mut reference = [0; 32];
+        let size = unsafe { phase11a_objective(kind, reference.as_mut_ptr(), reference.len()) };
+        assert_eq!(rust, reference[..size], "kind={kind}");
+    }
+}
+
+#[test]
+fn queue_common_bounds_and_global_pruning_match_cpp() {
+    use highs_rust::lp_data::hconst::HighsVarType;
+    use highs_rust::mip::highs_clique_table::HighsCliqueTable;
+    use highs_rust::mip::highs_domain::{BoundHistory, Reason};
+    use HighsBoundType::{Lower, Upper};
+
+    let mut queue = HighsNodeQueue::new(2);
+    for (lower, upper, depth) in [(1.0, 5.0, 2), (2.0, 4.0, 3)] {
+        queue.insert(OpenNode {
+            changes: vec![
+                HighsDomainChange { column: 0, boundtype: Lower, boundval: lower },
+                HighsDomainChange { column: 1, boundtype: Upper, boundval: upper },
+            ],
+            branchings: Vec::new(),
+            lower_bound: lower,
+            estimate: lower + 1.0,
+            depth,
+        });
+    }
+    let mut domain = BoundHistory::new(vec![0.0; 2], vec![10.0; 2], &[HighsVarType::Integer; 2], 1e-6);
+    let cliques = HighsCliqueTable::new(2);
+    let mut rust = Vec::new();
+    for step in 0..2 {
+        if step == 1 {
+            domain.change_bound(
+                HighsDomainChange { column: 0, boundtype: Upper, boundval: 1.0 },
+                Reason::branching(),
+            );
+        }
+        let weight = queue.prune_infeasible_nodes(&mut domain, 1e-6, |domain| {
+            domain.propagate_model_rows(&cliques, None);
+        });
+        rust.extend([
+            weight.to_bits(), queue.len() as u64, queue.active_len() as u64,
+            queue.best_lower_bound().to_bits(), u64::from(domain.infeasible()),
+            domain.changes().len() as u64,
+        ]);
+        for (change, reason) in domain.changes().iter().zip(domain.reasons()) {
+            rust.extend([
+                change.column as u64, change.boundtype as u64, change.boundval.to_bits(),
+                reason.kind as u64, reason.index as u64,
+            ]);
+        }
+        let (lower, upper) = domain.bounds();
+        rust.extend(lower.iter().chain(upper).map(|bound| bound.to_bits()));
+    }
+    let mut reference = [0; 128];
+    let count = unsafe { phase11a_queue_domain(reference.as_mut_ptr(), reference.len()) };
+    assert_eq!(rust, reference[..count]);
+}
+
+#[test]
+fn node_queue_order_slot_reuse_and_cutoff_match_cpp() {
+    assert_eq!(unsafe { oracle_highsint_bytes() } as usize, std::mem::size_of::<HighsInt>());
+    let scale = std::env::var("HIGHS_ORACLE_SCALE")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(1);
+    let mut random = HighsRandom::new(0x4912);
+    for trial in 0..6 * scale {
+        let op = |kind, column, depth, marker, a, b| QueueOperation { kind, column, depth, marker, a, b };
+        let mut operations = vec![
+            op(0, -1, 1, 101, -0.0, 0.0), op(0, -1, 1, 102, 0.0, -0.0),
+            op(2, 0, 0, 0, 0.0, 0.0), op(0, -1, 1, 103, 0.0, 0.0),
+            op(1, 0, 0, 0, 0.0, 0.0),
+            op(3, 0, 0, 0, 1.0, 0.0), op(0, 1, 8, 104, 3.0, 5.0),
+            op(0, 2, 4, 105, 2.0, 3.0), op(4, 0, 0, 0, 2.5, 0.0),
+            op(5, 1, 0, 0, 1.0, 3.75), op(6, 0, 0, 0, 0.0, 0.0),
+        ];
+        for marker in 1..220 {
+            let draw = random.integer_sup(20);
+            let kind = match draw {
+                0..=10 => 0,
+                11..=14 => 1,
+                15 => 2,
+                16 => 3,
+                17 => 4,
+                18 => 5,
+                _ => 6,
+            };
+            let col = random.integer_sup(3);
+            let depth = 1 + random.integer_sup(25);
+            let bound = random.integer_sup(12) as f64 * 0.25;
+            let estimate = bound + random.integer_sup(4) as f64 * 0.25;
+            operations.push(op(kind, col, depth, marker, bound, estimate));
+        }
+        let mut queue = HighsNodeQueue::new(3);
+        let mut rust = Vec::new();
+        let mut offsets = Vec::new();
+        for op in &operations {
+            offsets.push(rust.len());
+            match op.kind {
+                0 => {
+                    let mut changes = Vec::new();
+                    if op.column >= 0 {
+                        changes.push(HighsDomainChange {
+                            boundval: (op.marker % 5) as f64,
+                            column: op.column,
+                            boundtype: HighsBoundType::Lower,
+                        });
+                    }
+                    if op.depth % 2 == 0 {
+                        changes.push(HighsDomainChange {
+                            boundval: (op.marker % 7) as f64,
+                            column: (op.column + 1) % 3,
+                            boundtype: HighsBoundType::Upper,
+                        });
+                    }
+                    let (_, weight) = queue.insert(OpenNode {
+                        changes, branchings: vec![op.marker],
+                        lower_bound: op.a, estimate: op.b, depth: op.depth,
+                    });
+                    rust.push(weight.to_bits());
+                }
+                1 | 2 => {
+                    let popped = if op.kind == 1 { queue.pop_best() } else { queue.pop_best_bound() };
+                    if let Some((_, node)) = popped {
+                        rust.extend([
+                            node.branchings[0] as u64, node.lower_bound.to_bits(),
+                            node.estimate.to_bits(), node.depth as u64,
+                        ]);
+                    } else {
+                        rust.push(u64::MAX);
+                    }
+                }
+                3 => queue.optimality_limit = op.a,
+                4 => rust.push(queue.perform_bounding(op.a).to_bits()),
+                5 => {
+                    let mut weight = HighsCDouble::default();
+                    queue.check_global_bounds(op.column as usize, op.a, op.b, 0.25, &mut weight);
+                    rust.push(f64::from(weight).to_bits());
+                }
+                6 => queue.clear(),
+                _ => unreachable!(),
+            }
+            rust.extend([
+                queue.len() as u64, queue.active_len() as u64,
+                queue.best_lower_bound().to_bits(), queue.best_bound_change_count() as u64,
+            ]);
+            for col in 0..3 {
+                rust.extend([queue.count_up(col, 2.0) as u64, queue.count_down(col, 2.0) as u64]);
+                let lower: Vec<_> = queue.lower_changes(col).collect();
+                let upper: Vec<_> = queue.upper_changes(col).collect();
+                for values in [lower, upper] {
+                    rust.push(values.len() as u64);
+                    for (bound, slot) in values {
+                        rust.extend([bound.to_bits(), slot as u64]);
+                    }
+                }
+            }
+        }
+        let mut reference = vec![0; rust.len()];
+        let count = unsafe {
+            phase11a_node_queue(operations.as_ptr(), operations.len(), reference.as_mut_ptr(), reference.len())
+        };
+        assert_eq!(rust.len(), count, "trial {trial}");
+        if let Some(position) = rust.iter().zip(&reference).position(|(r, c)| r != c) {
+            let step = offsets.partition_point(|&offset| offset <= position) - 1;
+            panic!("trial {trial}, operation {step}, word {position}: Rust {:#x} C++ {:#x}", rust[position], reference[position]);
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]

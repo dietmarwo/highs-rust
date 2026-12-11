@@ -8,8 +8,12 @@ use crate::util::highs_hash_tree::HighsHashTree;
 use crate::util::highs_int::HighsInt;
 
 use super::highs_clique_table::{CliqueVar, HighsCliqueTable};
+use super::highs_cut_pool::HighsCutPool;
 use super::highs_domain::{BoundHistory, Reason};
 use super::highs_domain_change::{HighsBoundType, HighsDomainChange, HighsSubstitution};
+
+mod probing;
+mod selection;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Implication {
@@ -52,6 +56,7 @@ pub struct HighsImplications {
     vlbs: Vec<HighsHashTree<HighsInt, VarBound>>,
     row_to_varbounds: Vec<HighsHashTree<HighsInt, HighsInt>>,
     substitutions: Vec<HighsSubstitution>,
+    has_probed: Vec<bool>,
 }
 
 impl HighsImplications {
@@ -66,6 +71,7 @@ impl HighsImplications {
             vlbs: vec![HighsHashTree::default(); ncols],
             row_to_varbounds: vec![HighsHashTree::default(); nrows],
             substitutions: Vec::new(),
+            has_probed: vec![false; 2 * ncols],
         }
     }
 
@@ -145,6 +151,66 @@ impl HighsImplications {
 
     pub fn num_implications(&self) -> HighsInt {
         self.num_implications as HighsInt
+    }
+
+    /// Separate cached binary implications in the serial LP's fractional order.
+    pub fn separate_cached_bounds(
+        &self,
+        fractional: &[(HighsInt, f64)],
+        point: &[f64],
+        global: &BoundHistory<'_>,
+        cuts: &mut HighsCutPool,
+        model_rows: HighsInt,
+        model_nonzeros: HighsInt,
+    ) -> usize {
+        let (lower, upper) = global.bounds();
+        let tolerance = global.feasibility_tolerance();
+        let mut added = 0;
+        for &(bin, _) in fractional {
+            if !global.is_binary(bin) {
+                continue;
+            }
+            for val in [false, true] {
+                let trigger = CliqueVar { col: bin, val };
+                self.implications[trigger.index()].for_each(|&col, &implication| {
+                    let i = col as usize;
+                    let integral = global.variable_type(col) != HighsVarType::Continuous;
+                    let mut add = |coefficient: f64, slope: f64, rhs: f64| {
+                        if slope.is_finite() && rhs.is_finite()
+                            && point[i] * coefficient + point[bin as usize] * slope - rhs > tolerance
+                        {
+                            let cut = cuts.add_cut(model_rows, model_nonzeros, &mut [col, bin],
+                                                   &mut [coefficient, slope], rhs, integral, false, false);
+                            added += usize::from(cut.is_some());
+                        }
+                    };
+                    if implication.ub + tolerance < upper[i] {
+                        let (slope, rhs) = if val { (upper[i] - implication.ub, upper[i]) }
+                        else { (implication.ub - upper[i], implication.ub) };
+                        add(1.0, slope, rhs);
+                    }
+                    if implication.lb - tolerance > lower[i] {
+                        let (slope, rhs) = if val { (implication.lb - lower[i], -lower[i]) }
+                        else { (lower[i] - implication.lb, -implication.lb) };
+                        add(-1.0, slope, rhs);
+                    }
+                    false
+                });
+            }
+        }
+        added
+    }
+
+    pub fn too_many_var_bounds(&self) -> bool {
+        self.num_varbounds >= self.max_varbounds
+    }
+
+    pub fn num_var_bounds(&self) -> i64 {
+        self.num_varbounds
+    }
+
+    pub fn substitutions(&self) -> &[HighsSubstitution] {
+        &self.substitutions
     }
 
     pub fn add_implication(&mut self, trigger: CliqueVar, col: HighsInt, implic: Implication) {

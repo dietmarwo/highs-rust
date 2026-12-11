@@ -112,7 +112,7 @@ use crate::lp_data::highs_solution_debug::{
     debug_primal_solution_right_size,
 };
 use crate::lp_data::highs_info_debug::debug_info;
-use crate::lp_data::highs_solve::{assess_excessive_objective_bound_scaling, solve_lp, solve_mip, solve_qp};
+use crate::lp_data::highs_solve::{assess_excessive_objective_bound_scaling, solve_lp, solve_mip_with_context, solve_qp};
 use crate::lp_data::hstruct::HighsUserScaleData;
 
 // Stage 8e
@@ -550,7 +550,13 @@ impl Highs {
 
     /// `setOptionValue(option, const bool value)`.
     /// `rust_node_reoptimization` enables the Rust LP embedding extension.
+    /// `rust_serial_mip` enables the serial MIP backend, which does not yet
+    /// replay the reference's search (port-only, off by default).
     pub fn set_option_value_bool(&mut self, option: &str, value: bool) -> HighsStatus {
+        if option == "rust_serial_mip" {
+            self.rust_serial_mip_ = value;
+            return HighsStatus::Ok;
+        }
         if option == "rust_node_reoptimization" {
             self.rust_node_reoptimization_ = value;
             self.assessed_node_matrix_ = None;
@@ -648,10 +654,22 @@ impl Highs {
     /// `resetOptions()`.
     pub fn reset_options(&mut self) -> HighsStatus {
         self.rust_node_reoptimization_ = false;
+        self.rust_serial_mip_ = false;
+        self.mip_incumbent_tolerances_ = None;
         self.assessed_node_matrix_ = None;
         self.ekk_instance_.clear_node_bases();
         reset_local_options(&mut self.options_.borrow_mut().s);
         self.option_change_action()
+    }
+
+    /// Set the feasibility and integrality tolerances for admitting serial
+    /// MIP incumbents in the original model coordinates.
+    pub fn set_mip_incumbent_tolerances(&mut self, feasibility: f64, integrality: f64) -> HighsStatus {
+        if !feasibility.is_finite() || !integrality.is_finite() || feasibility < 0.0 || integrality < 0.0 {
+            return HighsStatus::Error;
+        }
+        self.mip_incumbent_tolerances_ = Some((feasibility, integrality));
+        HighsStatus::Ok
     }
 
     /// `writeOptions(filename, report_only_deviations)`.
@@ -713,6 +731,15 @@ impl Highs {
 
     /// `getBoolOptionValues(option, current_value, default_value)`.
     pub fn get_bool_option_values(&self, option: &str, current_value: Option<&mut bool>, default_value: Option<&mut bool>) -> HighsStatus {
+        if option == "rust_serial_mip" {
+            if let Some(value) = current_value {
+                *value = self.rust_serial_mip_;
+            }
+            if let Some(value) = default_value {
+                *value = false;
+            }
+            return HighsStatus::Ok;
+        }
         if option == "rust_node_reoptimization" {
             if let Some(value) = current_value {
                 *value = self.rust_node_reoptimization_;
@@ -5438,6 +5465,17 @@ impl Highs {
         // Presolve.
         let presolve_return_status;
         if self.model_.lp_.is_mip() && !force_lp_presolve {
+            // The MIP passes do not print the reference's developer summaries
+            // (probing, enumeration, coefficient strengthening).
+            let dev_log = {
+                let o = opt_rc.borrow();
+                o.log_options.output_flag() && o.log_options.log_dev_level() > 0
+            };
+            if dev_log && !self.rust_serial_mip_ {
+                ub::not_ported("HighsMipSolver::runMipPresolve developer log (Phase 11)");
+                self.presolve_.presolve_status_ = HighsPresolveStatus::NullError;
+                return HighsPresolveStatus::NullError;
+            }
             let timer = &self.timer_;
             let mip_start = timer.borrow().read(0);
             presolve_return_status = crate::presolve::h_presolve::presolve_mip(
@@ -5445,6 +5483,8 @@ impl Highs {
                 &self.model_.lp_,
                 &opt_rc.borrow(),
                 || timer.borrow().read(0) - mip_start,
+                None,
+                self.mip_subproblem_,
             );
             self.presolve_.presolve_status_ = presolve_return_status;
             if presolve_return_status == HighsPresolveStatus::NullError {
@@ -5556,6 +5596,12 @@ impl Highs {
         };
         let have_dual_solution = data.recovered_solution_.dual_valid;
         let have_basis = data.recovered_basis_.valid;
+        if (have_dual_solution || have_basis) && reductions.iter().any(|r| {
+            matches!(r, crate::presolve::initial_sweep::Reduction::FourierMotzkin(_))
+        }) {
+            ub::not_ported("HighsPostsolveStack::undoFourierMotzkinBlock dual and basis recovery");
+            return HighsPostsolveStatus::NoPrimalSolutionError;
+        }
         // R10: `EqualityRowAddition(s)::undo` only `assert(!basis.valid)`.
         // Presolve adds equations only when no basis postsolve is
         // expected, but a caller may still pass a basis; the reference
@@ -5964,7 +6010,9 @@ impl Highs {
         }
 
         // Solve the MIP
-        let return_status = solve_mip(&mut solver_object, message);
+        let return_status = solve_mip_with_context(
+            &mut solver_object, message, self.rust_serial_mip_, self.mip_subproblem_, self.mip_incumbent_tolerances_,
+        );
         // Extract the model status
         let model_status = solver_object.model_status_;
         self.model_status_ = model_status;

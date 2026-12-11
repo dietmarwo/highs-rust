@@ -8,10 +8,16 @@ use crate::presolve::highs_postsolve_stack::PostsolveIndexMaps;
 use crate::util::highs_hash::{CxxPair, HighsHashTable};
 use crate::util::highs_hash_tree::HighsHashTree;
 use crate::util::highs_int::{HighsInt, HighsUInt};
+use crate::util::highs_random::HighsRandom;
 
 use super::highs_domain::{BoundHistory, Reason};
 use super::highs_domain_change::{HighsBoundType, HighsDomainChange};
 use super::highs_implications::HighsImplications;
+
+mod extract;
+mod merge;
+mod separation;
+mod presolve;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CliqueVar {
@@ -78,14 +84,20 @@ pub struct HighsCliqueTable {
     free_spaces: BTreeSet<(HighsInt, HighsInt)>,
     free_slots: Vec<HighsInt>,
     cliques: Vec<Clique>,
+    clique_hits: Vec<HighsInt>,
+    clique_hit_order: Vec<HighsInt>,
     num_cliques_var: Vec<HighsInt>,
     infeas_vertex_stack: Vec<CliqueVar>,
     col_substituted: Vec<HighsInt>,
     substitutions: Vec<Substitution>,
     deleted_rows: Vec<HighsInt>,
     col_deleted: Vec<bool>,
+    presolve_fixed_value: Vec<Option<bool>>,
     num_entries: HighsInt,
+    max_entries: HighsInt,
+    random: HighsRandom,
     nfixings: HighsInt,
+    neighbourhood_queries: std::cell::Cell<i64>,
     in_presolve_probing: bool,
 }
 
@@ -215,14 +227,20 @@ impl HighsCliqueTable {
             free_spaces: BTreeSet::new(),
             free_slots: Vec::new(),
             cliques: Vec::new(),
+            clique_hits: Vec::new(),
+            clique_hit_order: Vec::new(),
             num_cliques_var: vec![0; ncols * 2],
             infeas_vertex_stack: Vec::new(),
             col_substituted: vec![0; ncols],
             substitutions: Vec::new(),
             deleted_rows: Vec::new(),
             col_deleted: vec![false; ncols],
+            presolve_fixed_value: vec![None; ncols],
             num_entries: 0,
+            max_entries: K_HIGHS_I_INF,
+            random: HighsRandom::default(),
             nfixings: 0,
+            neighbourhood_queries: std::cell::Cell::new(0),
             in_presolve_probing: false,
         }
     }
@@ -395,8 +413,254 @@ impl HighsCliqueTable {
         (pos != 0).then(|| self.substitutions[(pos - 1) as usize])
     }
 
+    pub fn substitutions(&self) -> &[Substitution] {
+        &self.substitutions
+    }
+
+    pub fn fix_substituted_columns(
+        &self, domain: &mut BoundHistory<'_>, implications: &HighsImplications,
+    ) {
+        loop {
+            let mut changed = false;
+            for sub in &self.substitutions {
+                let fixed = if let Some(value) = domain.fixed_value(sub.substcol) {
+                    Some((sub.replace.col, value))
+                } else {
+                    domain.fixed_value(sub.replace.col).map(|value| (sub.substcol, value))
+                };
+                let Some((col, value)) = fixed else { continue };
+                let value = if sub.replace.val { value } else { 1.0 - value };
+                if domain.fixed_value(col) == Some(value) {
+                    continue;
+                }
+                domain.fix_col_with_model_rows(col, value, self, Some(implications));
+                if domain.infeasible() {
+                    return;
+                }
+                changed = true;
+            }
+            if !changed {
+                return;
+            }
+        }
+    }
+
+    /// Analyse and install a clique before the search queue is populated.
+    pub fn add_clique(
+        &mut self,
+        domain: &mut BoundHistory<'_>,
+        vars: &mut Vec<CliqueVar>,
+        equality: bool,
+        origin: HighsInt,
+        implications: Option<&HighsImplications>,
+    ) {
+        for v in vars.iter_mut() {
+            *v = self.resolve_substitution(*v);
+        }
+        let mut new_edge = false;
+        if self.check_new_clique(domain, vars, &mut new_edge, implications) || domain.infeasible() {
+            return;
+        }
+        if equality && vars.len() == 2 {
+            for v in vars.iter_mut() {
+                *v = v.complement();
+            }
+            let done = self.check_new_clique(domain, vars, &mut new_edge, implications);
+            for v in vars.iter_mut() {
+                *v = v.complement();
+            }
+            if done || domain.infeasible() {
+                return;
+            }
+        }
+        if !new_edge && origin == K_HIGHS_I_INF {
+            return;
+        }
+        vars.retain(|v| domain.fixed_value(v.col).is_none());
+        if vars.len() >= 2 {
+            self.do_add_clique(vars, equality, origin);
+            self.process_infeasible_vertices(domain, implications);
+        }
+    }
+
+    fn check_new_clique(
+        &mut self,
+        domain: &mut BoundHistory<'_>,
+        vars: &[CliqueVar],
+        new_edge: &mut bool,
+        implications: Option<&HighsImplications>,
+    ) -> bool {
+        for (i, &v) in vars.iter().enumerate() {
+            if domain.fixed_value(v.col) == Some(f64::from(u8::from(v.val))) {
+                self.fix_other_members(domain, vars, i, i, implications);
+                return true;
+            }
+        }
+        if vars.len() > 100 {
+            return false;
+        }
+        for (i, &first) in vars.iter().enumerate().take(vars.len().saturating_sub(1)) {
+            if domain.fixed_value(first.col).is_some() {
+                continue;
+            }
+            if self.num_literal_cliques(first) == 0 && self.num_literal_cliques(first.complement()) == 0 {
+                *new_edge = true;
+                continue;
+            }
+            for (j, &second) in vars.iter().enumerate().skip(i + 1) {
+                if domain.fixed_value(second.col).is_some() || self.have_common_clique(first, second) {
+                    continue;
+                }
+                *new_edge = true;
+                let cover = self.process_new_edge(domain, first, second, implications);
+                if domain.infeasible() {
+                    return false;
+                }
+                if cover {
+                    self.fix_other_members(domain, vars, i, j, implications);
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn fix_other_members(
+        &mut self, domain: &mut BoundHistory<'_>, vars: &[CliqueVar], first: usize, second: usize,
+        implications: Option<&HighsImplications>,
+    ) {
+        for (i, &v) in vars.iter().enumerate() {
+            if i != first && i != second {
+                self.fix_complement(domain, v, implications);
+                if domain.infeasible() {
+                    return;
+                }
+            }
+        }
+        self.process_infeasible_vertices(domain, implications);
+    }
+
+    pub fn have_common_clique(&self, first: CliqueVar, second: CliqueVar) -> bool {
+        first.col != second.col && self.find_common_clique_counted(first, second) != -1
+    }
+
+    fn process_new_edge(
+        &mut self, domain: &mut BoundHistory<'_>, first: CliqueVar, second: CliqueVar,
+        implications: Option<&HighsImplications>,
+    ) -> bool {
+        if first.col == second.col {
+            if first.val == second.val {
+                self.vertex_infeasible(domain, first, implications);
+                return false;
+            }
+            return true;
+        }
+        if self.have_common_clique(first.complement(), second) {
+            self.vertex_infeasible(domain, second, implications);
+            return false;
+        }
+        if self.have_common_clique(second.complement(), first) {
+            self.vertex_infeasible(domain, first, implications);
+            return false;
+        }
+        if !self.found_cover(domain, first.complement(), second.complement(), implications) {
+            return false;
+        }
+        if domain.infeasible() {
+            return true;
+        }
+        self.found_cover(domain, first, second, implications);
+        if !domain.infeasible() && domain.fixed_value(first.col).is_none()
+            && domain.fixed_value(second.col).is_none()
+        {
+            let (remove, keep) = if second.col < first.col { (first, second) } else { (second, first) };
+            let replace = if remove.val { keep.complement() } else { keep };
+            self.record_substitution(Substitution { substcol: remove.col, replace });
+        }
+        true
+    }
+
+    fn found_cover(
+        &mut self, domain: &mut BoundHistory<'_>, first: CliqueVar, second: CliqueVar,
+        implications: Option<&HighsImplications>,
+    ) -> bool {
+        let mut id = self.find_common_clique_counted(first, second);
+        if id == -1 {
+            return false;
+        }
+        while id != -1 {
+            let clique = self.cliques[id as usize];
+            for pos in clique.start as usize..clique.end as usize {
+                let v = self.cliqueentries[pos];
+                if v == first || v == second || self.col_deleted[v.col as usize] {
+                    continue;
+                }
+                self.fix_complement(domain, v, implications);
+                if domain.infeasible() {
+                    return true;
+                }
+            }
+            self.remove_clique(id, true);
+            id = self.find_common_clique_counted(first, second);
+        }
+        self.process_infeasible_vertices(domain, implications);
+        true
+    }
+
+    fn record_substitution(&mut self, substitution: Substitution) {
+        self.substitutions.push(substitution);
+        self.col_substituted[substitution.substcol as usize] = self.substitutions.len() as HighsInt;
+        let replaced = CliqueVar { col: substitution.substcol, val: true };
+        self.replace_literal(replaced, substitution.replace);
+        self.replace_literal(replaced.complement(), substitution.replace.complement());
+    }
+
+    fn replace_literal(&mut self, old: CliqueVar, new: CliqueVar) {
+        let (from, to) = (old.index(), new.index());
+        self.num_cliques_var[to] += std::mem::take(&mut self.num_cliques_var[from]);
+        let list = std::mem::take(&mut self.inverted_hash_list[from]);
+        list.for_each(|&id, &pos| {
+            self.inverted_hash_list[to].insert(id, pos);
+            self.cliqueentries[pos as usize] = new;
+            false
+        });
+        let pairs = std::mem::take(&mut self.inverted_hash_list_size_two[from]);
+        pairs.for_each(|&id, _| {
+            let start = self.cliques[id as usize].start as usize;
+            let pos = start + usize::from(self.cliqueentries[start + 1] == old);
+            self.inverted_hash_list_size_two[to].insert(id, ());
+            self.remove_size_two_clique(id);
+            self.cliqueentries[pos] = new;
+            self.add_size_two_clique(id);
+            false
+        });
+    }
+
     pub fn num_entries(&self) -> HighsInt {
         self.num_entries
+    }
+
+    pub(crate) fn is_full(&self) -> bool {
+        self.num_entries >= self.max_entries
+    }
+
+    pub fn neighbourhood_queries(&self) -> i64 {
+        self.neighbourhood_queries.get()
+    }
+
+    pub(crate) fn restore_neighbourhood_queries(&self, queries: i64) {
+        self.neighbourhood_queries.set(queries);
+    }
+
+    fn find_common_clique_counted(&self, first: CliqueVar, second: CliqueVar) -> HighsInt {
+        let mut queries = self.neighbourhood_queries();
+        let clique = self.find_common_clique_id(&mut queries, first, second);
+        self.neighbourhood_queries.set(queries);
+        clique
+    }
+
+    pub fn set_max_entries_from_nonzeros(&mut self, nonzeros: HighsInt) {
+        self.max_entries = (2_000_000 as HighsInt).saturating_add(nonzeros.saturating_mul(10));
     }
 
     pub fn num_cliques(&self) -> HighsInt {
@@ -405,6 +669,16 @@ impl HighsCliqueTable {
 
     pub fn num_literal_cliques(&self, var: CliqueVar) -> HighsInt {
         self.num_cliques_var[var.index()]
+    }
+
+    pub fn num_literal_implications(&self, var: CliqueVar) -> HighsInt {
+        let mut count = self.num_literal_cliques(var);
+        self.inverted_hash_list[var.index()].for_each(|&id, _| {
+            let clique = self.cliques[id as usize];
+            count += (clique.len() - clique.num_zero_fixed - 1) * (1 + HighsInt::from(clique.equality)) - 1;
+            false
+        });
+        count
     }
 
     pub fn clique(&self, id: HighsInt) -> &[CliqueVar] {

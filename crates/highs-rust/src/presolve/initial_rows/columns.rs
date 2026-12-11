@@ -2,6 +2,15 @@
 
 use super::*;
 
+struct StuffCandidates {
+    columns: Vec<(usize, f64)>,
+    sums: [HighsCDouble; 2],
+    finite: [bool; 2],
+    integers: usize,
+    min_weight: f64,
+    max_weight: f64,
+}
+
 impl RowScan<'_> {
     pub(super) fn propagate_dual(&mut self, col: usize) {
         let lower = self.strictly_implied(col, false);
@@ -50,7 +59,7 @@ impl RowScan<'_> {
         }
     }
 
-    fn change_dual(&mut self, row: usize, value: f64, col: HighsInt, upper: bool) {
+    pub(super) fn change_dual(&mut self, row: usize, value: f64, col: HighsInt, upper: bool) {
         let was_free = self.dual_side(row).is_some();
         let (old, _) = self.dual.set(row, value, col, upper);
         let tol = self.options.dual_feasibility_tolerance;
@@ -87,7 +96,7 @@ impl RowScan<'_> {
     }
 
     pub(super) fn strictly_implied(&self, col: usize, upper: bool) -> bool {
-        let tol = self.options.primal_feasibility_tolerance;
+        let tol = self.primal_tolerance();
         let margin = if self.col_sizes[col] == 1 { -tol } else { tol };
         self.implied_with_margin(col, upper, margin)
     }
@@ -149,10 +158,8 @@ impl RowScan<'_> {
         }
     }
 
-    pub(super) fn dual_coefficient_changed(&mut self, row: usize, col: usize, old: f64, new: f64) {
-        if self.dual.by_row[col].is_empty() {
-            return;
-        }
+    pub(super) fn independent_dual_bounds(&self, row: usize, col: usize) -> (f64, f64) {
+        // A column cannot use a bound derived from its own dual constraint.
         let orig_lower = self.row_dual_lower[row];
         let orig_upper = self.row_dual_upper[row];
         let lower = if self.dual.lower_source[row] == col as HighsInt {
@@ -165,6 +172,14 @@ impl RowScan<'_> {
         } else {
             orig_upper.min(self.dual.upper[row])
         };
+        (lower, upper)
+    }
+
+    pub(super) fn dual_coefficient_changed(&mut self, row: usize, col: usize, old: f64, new: f64) {
+        if self.dual.by_row[col].is_empty() {
+            return;
+        }
+        let (lower, upper) = self.independent_dual_bounds(row, col);
         let contributions = |a| {
             if a == 0.0 {
                 [0.0, 0.0]
@@ -239,7 +254,10 @@ impl RowScan<'_> {
         }
         if singleton {
             let (row, _, coef) = self.matrix.entry(self.matrix.column_head(col).unwrap());
-            self.propagate_column_bound(row, col, coef);
+            let result = self.propagate_column_bound(row, col, coef);
+            if result != Visit::Continue {
+                return result;
+            }
             self.propagate_dual(col);
             if rules.free && self.dual_side(row).is_some() && self.is_implied_free(col) {
                 let result = self.substitute_free(row, col, false);
@@ -278,7 +296,7 @@ impl RowScan<'_> {
         self.row_lower[row] != -INF && self.row_upper[row] != INF
     }
 
-    fn zero_cost_singleton(&mut self, row: usize, col: usize, coef: f64) -> Visit {
+    pub(super) fn zero_cost_singleton(&mut self, row: usize, col: usize, coef: f64) -> Visit {
         let bounds = [self.col_lower[col], self.col_upper[col]];
         let original = [self.row_lower[row], self.row_upper[row]];
         let [a, b] = bounds.map(|bound| coef * bound);
@@ -329,7 +347,7 @@ impl RowScan<'_> {
     }
 
     pub(super) fn is_implied_free(&self, col: usize) -> bool {
-        let tol = self.options.primal_feasibility_tolerance;
+        let tol = self.primal_tolerance();
         self.implied.lower[col] >= self.col_lower[col] - tol
             && self.implied.upper[col] <= self.col_upper[col] + tol
     }
@@ -366,6 +384,9 @@ impl RowScan<'_> {
                 .map(|nz| (self.columns[nz.index as usize] as usize, nz.value))
                 .collect(),
         });
+        if self.mip {
+            return;
+        }
         let col = source as usize;
         if self.col_sizes[col] != 1 {
             return;
@@ -575,7 +596,7 @@ impl RowScan<'_> {
         Visit::Continue
     }
 
-    fn fix_dual_endpoint(&mut self, col: usize, upper: bool) -> Visit {
+    pub(super) fn fix_dual_endpoint(&mut self, col: usize, upper: bool) -> Visit {
         let (value, status) = if upper {
             (self.col_upper[col], Basis::Upper)
         } else {
@@ -584,8 +605,7 @@ impl RowScan<'_> {
         if !value.is_finite() {
             return Visit::Unbounded;
         }
-        self.fix_col(col, value, self.col_cost[col], status);
-        Visit::Continue
+        self.fix_col(col, value, self.col_cost[col], status)
     }
 
     pub(super) fn stuff_singleton(&mut self, col: usize) -> Visit {
@@ -626,41 +646,76 @@ impl RowScan<'_> {
         Visit::Continue
     }
 
-    fn stuff_side(&mut self, row: usize, rhs: f64, direction: f64) -> Visit {
-        let mut candidates = Vec::new();
-        let mut sums = [HighsCDouble::default(); 2];
-        let mut finite = [true; 2];
+    fn stuff_candidates(&self, row: usize, direction: f64, allow_integer: bool) -> StuffCandidates {
+        let mut result = StuffCandidates {
+            columns: Vec::with_capacity(self.row_sizes[row]),
+            sums: [HighsCDouble::default(); 2],
+            finite: [true; 2],
+            integers: 0,
+            min_weight: INF,
+            max_weight: -INF,
+        };
         for entry in self.matrix.row_preorder(row) {
             let col = entry.index as usize;
             let a = entry.value * direction;
             let (mut lo, mut hi) = (self.col_lower[col], self.col_upper[col]);
             if self.col_sizes[col] == 1 && lo != hi {
-                if a > 0.0 {
-                    hi = lo
-                } else {
-                    lo = hi
+                let integer = self.mip && self.integrality[col] == HighsVarType::Integer;
+                let cost = self.col_cost[col];
+                let wants_stuffing = if a > 0.0 { cost < 0.0 } else { cost > 0.0 };
+                let candidate = wants_stuffing && (allow_integer || !integer);
+                if candidate || !wants_stuffing {
+                    if a > 0.0 {
+                        hi = lo;
+                    } else {
+                        lo = hi;
+                    }
                 }
-                if (a > 0.0 && self.col_cost[col] < 0.0) || (a < 0.0 && self.col_cost[col] > 0.0) {
-                    candidates.push((col, a));
+                if candidate {
+                    result.columns.push((col, a));
+                    result.integers += usize::from(integer);
+                    result.min_weight = result.min_weight.min(a.abs());
+                    result.max_weight = result.max_weight.max(a.abs());
                 }
             }
             if a < 0.0 {
                 std::mem::swap(&mut lo, &mut hi);
             }
             for (i, bound) in [lo, hi].into_iter().enumerate() {
-                finite[i] &= bound.is_finite();
-                if finite[i] {
-                    sums[i] += HighsCDouble::from(a) * bound;
+                result.finite[i] &= bound.is_finite();
+                if result.finite[i] {
+                    result.sums[i] += HighsCDouble::from(a) * bound;
                 }
             }
-            if !finite[0] && !finite[1] {
+            if !result.finite[0] && !result.finite[1] {
+                break;
+            }
+        }
+        result
+    }
+
+    fn stuff_side(&mut self, row: usize, rhs: f64, direction: f64) -> Visit {
+        let mut candidates = self.stuff_candidates(row, direction, true);
+        if candidates.finite[0] || candidates.finite[1] {
+            if candidates.integers > 0 && candidates.integers == candidates.columns.len()
+                && candidates.min_weight != candidates.max_weight
+            {
                 return Visit::Continue;
             }
+        }
+        if candidates.integers > 0 && (candidates.integers != candidates.columns.len()
+            || (!candidates.finite[0] && !candidates.finite[1]))
+        {
+            candidates = self.stuff_candidates(row, direction, false);
+        }
+        let StuffCandidates { columns: mut candidates, mut sums, finite, .. } = candidates;
+        if !finite[0] && !finite[1] {
+            return Visit::Continue;
         }
         crate::ext::pdqsort::pdqsort(&mut candidates, |&(c, a), &(d, b)| {
             self.col_cost[c] / a < self.col_cost[d] / b
         });
-        let tol = self.options.primal_feasibility_tolerance;
+        let tol = self.primal_tolerance();
         for (col, a) in candidates {
             let (lo, hi) = (self.col_lower[col], self.col_upper[col]);
             if !lo.is_finite() || !hi.is_finite() {
@@ -668,8 +723,10 @@ impl RowScan<'_> {
             }
             let delta = a.abs() * (HighsCDouble::from(hi) - HighsCDouble::from(lo));
             let result = if finite[1] && delta - (rhs - sums[1]) <= tol {
+                self.clique_eliminate_col(col);
                 self.fix_dual_endpoint(col, a > 0.0)
             } else if finite[0] && delta - (sums[0] - rhs) <= tol {
+                self.clique_eliminate_col(col);
                 self.fix_dual_endpoint(col, a < 0.0)
             } else {
                 Visit::Continue
@@ -686,7 +743,7 @@ impl RowScan<'_> {
         Visit::Continue
     }
 
-    fn worst_case_bound(&self, col: usize, upper: bool) -> f64 {
+    pub(super) fn worst_case_bound(&self, col: usize, upper: bool) -> f64 {
         let mut tight: f64 = if upper { INF } else { -INF };
         let bounds = self.implied.view(&self.col_lower, &self.col_upper);
         for slot in self.matrix.column(col) {
@@ -721,13 +778,17 @@ impl RowScan<'_> {
                     0.0,
                 )
             };
-            let value = if activity.is_finite() {
+            let mut value = if activity.is_finite() {
                 f64::from((HighsCDouble::from(side) - activity) / a)
             } else if upper {
                 -INF
             } else {
                 INF
             };
+            if self.mip && self.integrality[col] != HighsVarType::Continuous {
+                let tol = self.primal_tolerance() / a.abs().max(1.0);
+                value = if upper { (value + tol).floor() } else { (value - tol).ceil() };
+            }
             tight = if upper {
                 tight.min(value)
             } else {
@@ -737,7 +798,7 @@ impl RowScan<'_> {
         tight
     }
 
-    fn fix_single_equation(&mut self, row: usize) -> Visit {
+    pub(super) fn fix_single_equation(&mut self, row: usize) -> Visit {
         let admissible = |col: usize, direction: f64| {
             direction * self.col_cost[col] >= 0.0
                 && self.matrix.column(col).all(|slot| {
@@ -746,7 +807,7 @@ impl RowScan<'_> {
                         return true;
                     }
                     let sum = other as HighsInt;
-                    let tol = self.options.primal_feasibility_tolerance;
+                    let tol = self.primal_tolerance();
                     if self.bounds.get_sum_lower(sum, 0.0) >= self.row_lower[other] - tol
                         && self.bounds.get_sum_upper(sum, 0.0) <= self.row_upper[other] + tol
                     {
@@ -782,9 +843,10 @@ impl RowScan<'_> {
         for &(col, val, mark) in &entries {
             present[0] |= mark < 0;
             present[1] |= mark > 0;
+            let continuous = self.integrality.get(col).map_or(true, |&kind| kind == HighsVarType::Continuous);
             for (direction, slot) in [
-                (1.0, usize::from(mark > 0)),
-                (-1.0, 2 + usize::from(mark < 0)),
+                (1.0, usize::from(mark > 0 && continuous)),
+                (-1.0, 2 + usize::from(mark < 0 && continuous)),
             ] {
                 let sign = if slot % 2 == 0 { direction } else { -direction };
                 let bound = if sign * val > 0.0 {
@@ -798,7 +860,7 @@ impl RowScan<'_> {
                 }
             }
         }
-        let tol = self.options.primal_feasibility_tolerance;
+        let tol = self.primal_tolerance();
         let rhs = self.row_lower[row];
         let direction =
             if present[0] && finite[0] && finite[1] && activity[0] + activity[1] <= rhs + tol {
@@ -836,7 +898,10 @@ impl RowScan<'_> {
             if !lo.is_finite() {
                 return Visit::Unbounded;
             }
-            self.fix_col(col, lo, cost, Basis::Nonbasic);
+            let result = self.fix_col(col, lo, cost, Basis::Nonbasic);
+            if result != Visit::Continue {
+                return result;
+            }
             if self.options.presolve_rule_logging {
                 let rule = &mut self.log[K_PRESOLVE_RULE_FIXED_COL as usize];
                 rule.call += 1;
@@ -845,14 +910,14 @@ impl RowScan<'_> {
         } else if self.col_sizes[col] == 0 {
             return self.visit_empty_column(col, stop);
         } else if self.mip {
-            return Visit::Unsupported;
+            return self.visit_mip_column(col, rules, stop);
         } else {
             return self.visit_live_column(col, rules, stop);
         }
         self.check(stop)
     }
 
-    fn visit_empty_column(&mut self, col: usize, stop: &impl Fn(usize) -> bool) -> Visit {
+    pub(super) fn visit_empty_column(&mut self, col: usize, stop: &impl Fn(usize) -> bool) -> Visit {
         let (lo, hi) = (self.col_lower[col], self.col_upper[col]);
         let rule = &mut self.log[K_PRESOLVE_RULE_EMPTY_COL as usize];
         rule.call += HighsInt::from(self.options.presolve_rule_logging);
@@ -865,7 +930,7 @@ impl RowScan<'_> {
             return Visit::Unbounded;
         };
         rule.col_removed += HighsInt::from(self.options.presolve_rule_logging);
-        self.fix_col(col, value, cost, empty_col_status(cost, lo, hi));
-        self.check(stop)
+        let result = self.fix_col(col, value, cost, empty_col_status(cost, lo, hi));
+        if result == Visit::Continue { self.check(stop) } else { result }
     }
 }

@@ -1,0 +1,9 @@
+highs-rust upstream b49be2fa9272b87d157bfeadd3cb2d99fc8637fd
+highs-rust checkpoint tree 0d9533a4f8ef403e4eca84de41c9246164536f9a
+highs-rust candidate tree 22fa49d154b413d9b92b3e5152f60bba0bcf1844
+LP-IP-craft upstream f6bbb810a0a1bebd964c0d57000f4eeb80537d99
+LP-IP-craft checkpoint and candidate tree 1407f1048fd43deb6e15a26133fa2e3089270e44
+C++ HiGHS v1.16.1 upstream ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da
+highs-rust with probing-query credit tree 42d2e0ea3d90b883433c81ece57792602a42f7e9
+highs-rust with probing credit and domain branch fallback tree b96cda1f09a5b15dd1aca823c4b43f2deec1ad15
+highs-rust with domain branch fallback tree f4bfc8ba25df0928cae0a7c5e39868d92f6a2d98

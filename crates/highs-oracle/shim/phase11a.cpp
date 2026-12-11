@@ -5,6 +5,7 @@
 #include "Highs.h"
 #include "mip/HighsGFkSolve.h"
 #include "mip/HighsMipSolverData.h"
+#include "mip/HighsNodeQueue.h"
 
 #include <algorithm>
 #include <cassert>
@@ -860,5 +861,156 @@ extern "C" std::size_t phase11a_rebuild_cliques(std::uint64_t* out,
   cliques.cleanupFixed(domain);
   dump_clique_domain(domain, words);
   if (capacity >= words.size()) std::copy(words.begin(), words.end(), out);
+  return words.size();
+}
+namespace {
+struct QueueOperation {
+  int kind;
+  HighsInt column;
+  HighsInt depth;
+  HighsInt marker;
+  double a, b;
+};
+}
+
+extern "C" std::size_t phase11a_node_queue(
+    const QueueOperation* ops, std::size_t len, std::uint64_t* out,
+    std::size_t capacity) {
+  constexpr HighsInt columns = 3;
+  HighsNodeQueue queue;
+  queue.setNumCol(columns);
+  std::vector<std::uint64_t> words;
+  for (std::size_t i = 0; i < len; ++i) {
+    const auto& op = ops[i];
+    switch (op.kind) {
+      case 0: {
+        std::vector<HighsDomainChange> bounds;
+        if (op.column >= 0)
+          bounds.push_back({double(op.marker % 5), op.column,
+                            HighsBoundType::kLower});
+        if (op.depth % 2 == 0)
+          bounds.push_back({double(op.marker % 7), (op.column + 1) % columns,
+                            HighsBoundType::kUpper});
+        words.push_back(bits(queue.emplaceNode(std::move(bounds), {op.marker},
+                                              op.a, op.b, op.depth)));
+        break;
+      }
+      case 1:
+      case 2:
+        if (!queue.empty()) {
+          auto node = op.kind == 1 ? queue.popBestNode() : queue.popBestBoundNode();
+          words.push_back(node.branchings.front());
+          words.push_back(bits(node.lower_bound));
+          words.push_back(bits(node.estimate));
+          words.push_back(node.depth);
+        } else {
+          words.push_back(-1);
+        }
+        break;
+      case 3: queue.setOptimalityLimit(op.a); break;
+      case 4: words.push_back(bits(queue.performBounding(op.a))); break;
+      case 5: {
+        HighsCDouble weight = 0.0;
+        queue.checkGlobalBounds(op.column, op.a, op.b, 0.25, weight);
+        words.push_back(bits(double(weight)));
+        break;
+      }
+      case 6: queue.clear(); break;
+    }
+    words.push_back(queue.numNodes());
+    words.push_back(queue.numActiveNodes());
+    words.push_back(bits(queue.getBestLowerBound()));
+    words.push_back(queue.getBestBoundDomchgStackSize());
+    for (HighsInt col = 0; col < columns; ++col) {
+      words.push_back(queue.numNodesUp(col, 2.0));
+      words.push_back(queue.numNodesDown(col, 2.0));
+      for (const auto* set : {&queue.getUpNodes(col), &queue.getDownNodes(col)}) {
+        words.push_back(set->size());
+        for (const auto& pair : *set) {
+          words.push_back(bits(pair.first));
+          words.push_back(pair.second);
+        }
+      }
+    }
+  }
+  if (words.size() <= capacity) std::copy(words.begin(), words.end(), out);
+  return words.size();
+}
+
+extern "C" std::size_t phase11a_objective(int kind, std::uint64_t* out,
+                                          std::size_t capacity) {
+  Highs highs;
+  highs.setOptionValue("output_flag", false);
+  HighsCallback callback(&highs);
+  HighsLp model;
+  model.num_col_ = 8;
+  model.col_cost_ = kind == 0 ? std::vector<double>(8) :
+      std::vector<double>{3., 1.5, 0., -0.5, 0.25, 0.0, -0.75, 4.};
+  if (kind == 1) model.col_cost_[2] = 2.;
+  if (kind == 2) model.col_cost_[6] = std::sqrt(2.);
+  model.col_lower_ = {0, 0, -1, 0, 0, 0, 1, 0};
+  model.col_upper_ = {7, 1, 2, 1, 4, 1, 3, 1};
+  model.integrality_ = {HighsVarType::kInteger, HighsVarType::kInteger,
+    HighsVarType::kContinuous, HighsVarType::kInteger,
+    HighsVarType::kImplicitInteger, HighsVarType::kContinuous,
+    HighsVarType::kInteger, HighsVarType::kInteger};
+  model.setMatrixDimensions();
+  model.a_matrix_.start_.assign(9, 0);
+  HighsMipSolver mip(callback, highs.getOptions(), model, HighsSolution{},
+                      false, 0);
+  mip.mipdata_.reset(new HighsMipSolverData(mip));
+  auto& state = *mip.mipdata_;
+  auto& objective = state.objectiveFunction;
+  state.feastol = 1e-6;
+  objective.checkIntegrality(1e-9);
+  Words words = {std::uint64_t(objective.getNumBinariesInObjective()),
+                 bits(objective.integralScale())};
+  for (auto col : objective.getObjectiveNonzeros()) words.push_back(col);
+  for (auto value : objective.getObjectiveValuesPacked()) words.push_back(bits(value));
+  for (double cutoff : {4.0, -0.75, 1e11, kHighsInf}) {
+    state.getLp().setObjectiveLimit(cutoff);
+    words.push_back(bits(state.getLp().getLpSolver().getOptions().objective_bound));
+  }
+  if (words.size() <= capacity) std::copy(words.begin(), words.end(), out);
+  return words.size();
+}
+
+extern "C" std::size_t phase11a_queue_domain(std::uint64_t* out,
+                                             std::size_t capacity) {
+  Highs highs;
+  highs.setOptionValue("output_flag", false);
+  HighsCallback callback(&highs);
+  HighsLp model;
+  model.num_col_ = 2;
+  model.col_cost_ = {0, 0};
+  model.col_lower_ = {0, 0};
+  model.col_upper_ = {10, 10};
+  model.integrality_ = {HighsVarType::kInteger, HighsVarType::kInteger};
+  model.setMatrixDimensions();
+  model.a_matrix_.start_.assign(3, 0);
+  HighsMipSolver mip(callback, highs.getOptions(), model, HighsSolution{},
+                      false, 0);
+  mip.mipdata_.reset(new HighsMipSolverData(mip));
+  auto& state = *mip.mipdata_;
+  state.feastol = 1e-6;
+  state.epsilon = 1e-9;
+  state.setupDomainPropagation();
+  auto& domain = state.getDomain();
+  HighsNodeQueue queue;
+  queue.setNumCol(2);
+  queue.emplaceNode({{1., 0, HighsBoundType::kLower},
+                     {5., 1, HighsBoundType::kUpper}}, {}, 1., 2., 2);
+  queue.emplaceNode({{2., 0, HighsBoundType::kLower},
+                     {4., 1, HighsBoundType::kUpper}}, {}, 2., 3., 3);
+  Words words;
+  for (int step = 0; step < 2; ++step) {
+    if (step) domain.changeBound(HighsBoundType::kUpper, 0, 1.);
+    words.push_back(bits(queue.pruneInfeasibleNodes(domain, state.feastol)));
+    words.push_back(queue.numNodes());
+    words.push_back(queue.numActiveNodes());
+    words.push_back(bits(queue.getBestLowerBound()));
+    dump_clique_domain(domain, words);
+  }
+  if (words.size() <= capacity) std::copy(words.begin(), words.end(), out);
   return words.size();
 }

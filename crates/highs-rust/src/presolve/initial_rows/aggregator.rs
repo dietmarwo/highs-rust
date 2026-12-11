@@ -2,6 +2,7 @@
 
 use super::{RowScan, Visit};
 use crate::lp_data::hconst::K_PRESOLVE_RULE_AGGREGATOR;
+use crate::lp_data::hconst::HighsVarType;
 use crate::util::highs_hash::{CxxPair, HighsHashHelpers};
 
 impl RowScan<'_> {
@@ -50,6 +51,13 @@ impl RowScan<'_> {
                 self.opportunities[cursor - 1].0 = usize::MAX;
                 continue;
             };
+            if self.mip && self.integrality[col] == HighsVarType::Integer {
+                match self.mip_implied_integral(col) {
+                    Ok(true) => {}
+                    Ok(false) => continue,
+                    Err(result) => return result,
+                }
+            }
             if self.row_sizes[row] != 2 && self.col_sizes[col] != 2 {
                 let p = self.matrix.entry(pivot).2.abs();
                 let threshold = self.options.presolve_pivot_threshold;

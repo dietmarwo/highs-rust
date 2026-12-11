@@ -171,14 +171,14 @@ pub(super) fn step_8c(st: &mut Interp, r: &mut Reader, o: &mut Dump, op: i64, st
 use crate::harness::{count, mask_text, COUNTING};
 pub(super) use crate::harness::report_masks;
 
-/// The dump records with times: `getRunTime`, the three run data times and
-/// `getRunDataValue` of one of them.
-const DUMP_TIME_KEYS: [&str; 9] = [
+/// The dump records derived from the clock.
+const DUMP_TIME_KEYS: [&str; 10] = [
     "run_time=",
     "run_data.presolve_time=",
     "run_data.solve_time=",
     "run_data.postsolve_time=",
     "time_value=",
+    "info.primal_dual_integral=",
     // Stage 8e: the IIS information (getIis)
     "iis.info.sum_simplex_times=",
     "iis.info.min_simplex_time=",
@@ -212,6 +212,7 @@ pub(super) fn mask_dump(d: &[u8]) -> Vec<u8> {
                     "run_data.solve_time=" => "dump record run_data.solve_time",
                     "run_data.postsolve_time=" => "dump record run_data.postsolve_time",
                     "time_value=" => "dump record getRunDataValue(time)",
+                    "info.primal_dual_integral=" => "dump record MIP primal-dual integral (wall time)",
                     _ => "dump record of the IIS information (time)",
                 });
                 continue;
