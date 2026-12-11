@@ -1,6 +1,6 @@
 # highs-rust: work log for Phase 8
 
-Started 8 December 2026 · Upstream HiGHS v1.16.1 (`ae2dc9ee98`) · Previous log: LOG-phase7.md
+Started 8 December 2026 · Upstream HiGHS v1.16.1 (`ae2dc9ee98`) · Previous log: [phase7.md](phase7.md)
 
 Dietmar asked to continue with the LP driver and to use Opus for the implementation. Phase 8 is the `Highs` class and what sits directly around it: 35 files and about 21,000 lines of C++.
 

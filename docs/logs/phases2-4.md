@@ -1,6 +1,6 @@
 # highs-rust: work log for Phases 2–4
 
-Started 7 December 2026, 08:14 (UTC−3) · Second session from 09:46 · Third session from 10:33 · Last updated 11:09 · Upstream HiGHS v1.16.1 (`ae2dc9ee98`) · Previous log: LOG.md (Phase 1)
+Started 7 December 2026, 08:14 (UTC−3) · Second session from 09:46 · Third session from 10:33 · Last updated 11:09 · Upstream HiGHS v1.16.1 (`ae2dc9ee98`) · Previous log: [phase1.md](phase1.md) (Phase 1)
 
 ## Decision recorded first: LP-IP-craft integration
 

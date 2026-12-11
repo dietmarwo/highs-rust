@@ -3,7 +3,19 @@
 Date: 9 December 2026
 Updates: the route plan of 8 December (project doc `claude/lp-ip-craft-highs-route-iterative-plan-2026-12-08.md`, not in this repository). Its goal, scoreboard, standing gates and stop rules stay; this document replaces its status, its next steps and the detail of the work in LP-IP-craft.
 Inputs: LP-IP-craft `main` at `70f22c9` (0.34.0 plus #76); highs-rust `main` at `83caba0` (Phases 1 to 8, HiGHS v1.16.1).
-Companions: [docs/implementation-context.md](implementation-context.md) (API and usage), [docs/completion-plan.md](completion-plan.md) (the port's own plan).
+Companions: [implementation-context.md](implementation-context.md) (API and usage), [completion-plan.md](completion-plan.md) (the port's own plan).
+
+> **Status at highs-rust 0.1.0 (11 December 2026).** The plan below is kept as written on 9 December. Since then, in LP-IP-craft (pinned to highs-rust `4465699`):
+>
+> - **W1:** the adapter crate `lp-ip-craft-highs` exists, with `HighsRustSolver` for LPs.
+> - **W3:** the `simplex-ab` node-LP seam runs on the port (`LPIP_SIMPLEX_AB=highs-rust`). It uses the port-only `rust_node_reoptimization`.
+> - **W6:** `HighsRustPresolvingSolver` uses the port's LP presolve.
+> - **W8, development only:**
+>   - `HighsRustMipSolver` solves the MIPs the port completes exactly.
+>   - `HighsRustSerialMipSolver` runs the serial backend behind `rust_serial_mip`, which is not yet exact.
+> - **D1:** the CI oracle uses `highspy==1.16.1`, the release the port reproduces.
+>
+> W4 is still open: the nine overlapping `highs_layers` modules are still in LP-IP-craft. The port's side is in [completion-plan.md](completion-plan.md) §2.
 
 ## 1. Summary
 

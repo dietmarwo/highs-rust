@@ -4,6 +4,7 @@ description = "C++ HiGHS reference shims (the oracle) and differential equivalen
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 publish = false
 build = "build.rs"
 links = "highs_oracle_shim"

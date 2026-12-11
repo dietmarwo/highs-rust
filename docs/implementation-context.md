@@ -1,31 +1,45 @@
-# highs-rust: implementation context, and how to use it from LP-IP-craft
+# highs-rust: implementation context and embedding guide
 
-Date: 9 December 2026
-Repository: https://github.com/dietmarwo/highs-rust, `main` at `83caba0` (pull request #1)
+Version: 0.1.0 (11 December 2026)
 Upstream: HiGHS v1.16.1, commit `ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da`
-Consumer: https://github.com/dietmarwo/LP-IP-craft, `main` at `70f22c9` (0.34.0 plus #76)
-Companions: [docs/completion-plan.md](completion-plan.md) (what is left in the port) and [docs/lp-ip-craft-plan.md](lp-ip-craft-plan.md) (what LP-IP-craft does with it)
+Consumer: [LP-IP-craft](https://github.com/dietmarwo/LP-IP-craft), through its crate `lp-ip-craft-highs`
+Companions: [completion-plan.md](completion-plan.md) (what is left in the port), [lp-ip-craft-plan.md](lp-ip-craft-plan.md) (LP-IP-craft's plan for the port) and [README.md](README.md) (the documentation index)
 
-This document is for a person or an agent who has to work in `highs-rust` or call it from LP-IP-craft. It says what exists, how it is built and checked, what the public surface looks like, where the port stops, and how to call it safely. Every code path and number below was read or measured in the tree at `83caba0`.
+This document is for a person or an agent who has to work in highs-rust or call it from another crate. It covers:
+
+- what exists;
+- how it is checked;
+- what the public surface looks like;
+- where the port stops, and how to call it safely.
 
 ## 1. What it is
 
-- **An exact port.** Each layer does what the C++ does: doubles bit for bit (NaN compared as a class), logs and files byte for byte, in both `HighsInt` widths. It is a translation, not a redesign: file for file, function for function, same arithmetic order.
-- **Done: Phases 1 to 8 of 15**, about 85,000 of 222,000 C++ lines. That is everything needed to **solve an LP with the simplex solver without presolve**, through the `Highs` class or the `highs` program, and to change the model and re-solve from the modified basis.
-- **Not done:** presolve (9), IPX and crossover (10), MIP (11), QP (12), PDLP (13), HiPO (14), threads, the C API and CLI11 (15). Each such call is a stub (section 6).
+- **An exact port.** Each layer does what the C++ does:
+  - doubles bit for bit (NaN compared as a class);
+  - logs and files byte for byte;
+  - in both `HighsInt` widths.
+
+  It is a translation, not a redesign: file for file, function for function, in the same arithmetic order.
+- **Done: Phases 1 to 8 of 15**, everything up to the LP driver. That is enough to solve an LP with the simplex solver, through the `Highs` class or the `highs` program, and to change the model and re-solve from the modified basis.
+- **In progress: Phases 9 to 11.**
+  - LP presolve and postsolve (9a) are exact on the gated corpus, so LPs solve with the default presolve options.
+  - MIP presolve (9b) runs most passes.
+  - BasicLU (10a) is complete; IPX (10b) runs the analytic centre only.
+  - The MIP data structures (11a) are partly ported.
+  - A serial MIP backend (11b) exists behind an opt-in option (section 6).
+- **Not ported:** crossover (10c), ICrash basis recovery (9c), QP (12), PDLP (13), HiPO (14), more than one thread, the C API and the full CLI11 command line (15). Each such call reports "not ported" (section 6).
 - **Exactness is claimed on one platform:** x86-64 Linux with glibc, against the reference built with GCC in Release mode.
 
 ## 2. Repository layout
 
 | Path | Content |
 |---|---|
-| `crates/highs-rust` | The library. No dependencies. 109 files, 71,700 lines. Features: `highsint64` (`HighsInt = i64`), `zlib` (compressed input). MSRV 1.80, edition 2021. |
-| `crates/highs-cli` | The `highs` program (`app/RunHighs.cpp`) with a small parser in place of CLI11. 1,000 lines. |
-| `crates/highs-oracle` | The gate: 9 test binaries (`phase1` to `phase8`, `phase8_cli`), about 36,000 lines of tests and 11,000 lines of C++ shims that link the reference library. Not needed to use the library. |
-| `tools/` | `build_reference.sh` (builds the C++ reference per width), `gate.sh`, `mutants.py` (1,509 mutants), generators for the option table and the solver-selection models, `include_graph.py`, `phase_buckets.py`. |
-| `docs/upstream/` | Drafts of upstream bug reports with reproducers (none filed). |
-| `PLAN.md`, `LOG*.md` | The phase plan with the hazard register (H1 to H72), and one work log per phase. |
-| `upstream/`, `reference/` | Not in git: the HiGHS checkout and the built reference libraries. `crates/highs-oracle/build.rs` refuses any commit but the pin. |
+| `crates/highs-rust` | The library. No dependencies. 210 files, about 109,000 lines. Features: `highsint64` (`HighsInt = i64`), `zlib` (compressed input). MSRV 1.80, edition 2021. Example: `examples/solve_lp.rs`. |
+| `crates/highs-cli` | The `highs` program (`app/RunHighs.cpp`) with a small parser in place of CLI11. About 1,000 lines. |
+| `crates/highs-oracle` | The gate. 15 test binaries (`phase1` to `phase8`, `phase8_cli`, `phase9a`, `phase9b`, `phase10a`, `phase10b`, `phase11a`, `phase11b`), about 45,000 lines of tests and 14,600 lines of C++ shims that link the reference library. Not needed to use the library. |
+| `tools/` | `build_reference.sh` (the C++ reference, per width), `gate.sh`, `mutants.py` (1,568 mutants), generators for the option tables and the solver-selection models, `include_graph.py`, `layers.py`, `phase_buckets.py`. |
+| `docs/` | Plans, work logs, checkpoints, performance logs, upstream drafts and the inventory; see [README.md](README.md). |
+| `upstream/`, `reference/` | Not in git: the HiGHS checkout and the built reference libraries. `crates/highs-oracle/build.rs` refuses any commit but the pin in `upstream.lock`. |
 
 ### Module map of the library
 
@@ -33,22 +47,36 @@ The tree mirrors upstream `highs/`. Each Rust file names the C++ file it ports.
 
 | Module | Files / lines | Upstream content |
 |---|---:|---|
-| `cxx` | 10 / 1,400 | C and C++ runtime semantics the original relies on: `printf`, `strtod`, `istream`, glibc `frexp`/`ldexp`, casts, `std::min`; and `cxx::ub` (section 6). |
+| `cxx` | 10 / 1,500 | C and C++ runtime semantics the original relies on: `printf`, `strtod`, `istream`, glibc `frexp`/`ldexp`, casts, `std::min`; and `cxx::ub` (section 6). |
 | `ext` | 2 / 600 | `pdqsort`. |
-| `util` | 31 / 14,700 | `HFactor` (3,100), `HighsSparseMatrix`, `HVector`, hash tables, `HighsCDouble`, random, sort, timer, `HighsSolverSelect` with its fitted models. |
-| `io` | 10 / 5,800 | Free and fixed MPS readers, LP reader, writers, option files, `HighsIO` logging, `zstr`. |
+| `util` | 32 / 15,600 | `HFactor`, `HighsSparseMatrix`, `HVector`, hash tables and the hash tree, `HighsCDouble`, random, sort, timer, `HighsSolverSelect` with its fitted models. |
+| `io` | 10 / 5,800 | Free and fixed MPS readers, the LP reader, writers, option files, `HighsIO` logging, `zstr`. |
 | `model` | 4 / 1,500 | `HighsModel`, `HighsHessian`. |
-| `lp_data` | 29 / 29,000 | `HighsLp` and its utilities, options, info, solution and basis files, ranging, `HighsSolve`, the `Highs` class (`highs.rs` 6,600, `highs_interface.rs` 5,100), IIS, callbacks. |
-| `simplex` | 19 / 17,400 | `HEkk` (3,800), dual simplex with SIP and PAMI, primal simplex (2,800), `HSimplexNla`, analysis, `solveLpSimplex` (`happ.rs`). |
+| `lp_data` | 29 / 29,900 | `HighsLp` and its utilities, options, info, solution and basis files, ranging, `HighsSolve`, the `Highs` class (`highs.rs`, `highs_interface.rs`), IIS, callbacks. |
+| `simplex` | 20 / 18,700 | `HEkk`, the dual simplex with SIP and PAMI, the primal simplex, `HSimplexNla`, analysis, `solveLpSimplex` (`happ.rs`). |
+| `presolve` | 24 / 10,600 | LP presolve and postsolve (9a), and the MIP presolve passes (9b). |
+| `ipm` | 36 / 8,000 | BasicLU and IPX's wrapper around it (10a), and IPX for the analytic centre (10b). |
+| `mip` | 38 / 15,600 | The MIP data structures (11a), and the serial MIP backend (11b). |
 | `parallel` | 1 / 400 | `highs::parallel` with serial semantics (one thread). |
-| `highs.rs` (top) | 680 | The `Highs` struct, its getters, and placeholder types for presolve and ICrash. |
+| `embed` | 1 / 100 | `guarded` and `Outside` (section 6). |
+| `highs.rs` (top) | 680 | The `Highs` struct and its getters. |
 
 ## 3. How it is verified
 
-- **Differential gate.** For each layer, generated "programs" (sequences of operations with arguments, many of them wrong on purpose) run on the C++ reference through a shim and on the port, and every output is compared. From Phase 7 on, every simplex iteration is compared. From Phase 8 on, the operations are the public methods of a real `Highs` object, and the CLI is compared as a process (exit code, stdout, stderr, every file).
-- **Scale.** `HIGHS_ORACLE_SCALE` multiplies the number of programs. Sign-off is at 1× for everything, 10× for the phase, 50× for the program gates. The 50× runs found four things in Phase 8 that 10× had not.
-- **Mutation check.** `tools/mutants.py` applies one small change to the port at a time and expects the gate to fail. Phase 8: 738 mutants, 685 killed, 32 equivalent (with the argument), 21 unreached (they need a later phase).
-- **The gate's domain.** A comparison is only possible where the original is defined and deterministic. The gate therefore runs with `threads = 1`, `presolve = off`, `timeless_log = on`, time limits of infinity, 0 or 1e-300, and `highs_analysis_level` 0 or 1; wall-clock fields are masked. Where the original has undefined behaviour, the port notes it and the gate rejects that operation (section 6).
+- **Differential gate.** For each layer, generated "programs" run on the C++ reference through a shim and on the port, and every output is compared. A program is a sequence of operations with arguments, many of them wrong on purpose.
+  - From Phase 7 on, every simplex iteration is compared.
+  - From Phase 8 on, the operations are the public methods of a real `Highs` object, and the CLI is compared as a process: exit code, stdout, stderr and every file.
+  - Presolve (9a) compares the ordered reductions, the reduced LP, and the postsolved solution and basis. MIP presolve (9b) compares the written presolved model.
+- **Scale.** `HIGHS_ORACLE_SCALE` multiplies the number of programs. Sign-off is at 1× for everything, 10× for the phase, and 50× for the program gates. At 1× the gate has 242 tests per width.
+- **Mutation check.** `tools/mutants.py` applies one small change to the port at a time and runs the tests that should notice. 1,485 of its 1,568 mutants must be killed. The other 83 are equivalent, each with its argument.
+- **The gate's domain.** A comparison is only possible where the original is defined and deterministic. The gate therefore runs with:
+  - `threads = 1`;
+  - `timeless_log = on`;
+  - time limits of infinity, 0 or 1e-300;
+  - `highs_analysis_level` 0 or 1.
+
+  Wall-clock fields are masked. Where the original has undefined behaviour, the port notes it and the gate rejects that operation (section 6).
+- **CI** builds the library, the CLI and the docs on every push, and runs the gate at 1× in both widths against a reference built from the pin. The nightly run is at 10×.
 
 **To run the gate** (x86-64 Linux, GCC, CMake, Rust 1.80 or later):
 
@@ -56,23 +84,36 @@ The tree mirrors upstream `highs/`. Each Rust file names the C++ file it ports.
 git clone https://github.com/ERGO-Code/HiGHS upstream/HiGHS
 git -C upstream/HiGHS checkout v1.16.1
 tools/build_reference.sh int32 && tools/build_reference.sh int64
-cargo test -p highs-oracle                          # 131 tests, int32
+cargo test -p highs-oracle                          # int32
 cargo test -p highs-oracle --features highsint64    # the same in int64
 HIGHS_ORACLE_SCALE=10 cargo test -p highs-oracle --test phase8
 ```
 
-Debugging aids of the Phase 8 harness: `HIGHS_ORACLE_LAST_PROG=<file>` saves the program about to run, `HIGHS_ORACLE_REPLAY=<file>` with the test `highs_object_replay` runs it alone, `HIGHS_ORACLE_SHOW_OP=1` lists the operations, `HIGHS_ORACLE_LOG_TO=<file>` writes the reference's output to `<file>` and the port's to `<file>.rust`.
+Debugging aids of the program harness:
+
+- `HIGHS_ORACLE_LAST_PROG=<file>` saves the program about to run.
+- `HIGHS_ORACLE_REPLAY=<file>` with the test `highs_object_replay` runs that program alone.
+- `HIGHS_ORACLE_SHOW_OP=1` lists the operations.
+- `HIGHS_ORACLE_LOG_TO=<file>` writes the reference's output to `<file>` and the port's to `<file>.rust`.
 
 ## 4. The public surface
 
-The API rules were fixed on 7 December (PLAN.md §10): the port's own types cross into LP-IP-craft, with public fields named as in C++; names are bytes; original quirks stay visible; no panics on input.
+The API rules were fixed on 7 December ([PLAN.md](../PLAN.md) §10):
+
+- the port's own types cross into a consumer, with public fields named as in C++;
+- names are bytes;
+- original quirks stay visible;
+- no panics on input.
 
 ### Conventions
 
-- **Names.** C++ `camelCase` methods are `snake_case`; member fields keep their trailing underscore (`num_col_`, `a_matrix_`, `col_cost_`). Enum values drop the `k` (`HighsStatus::Ok`, `HighsModelStatus::Optimal`, `ObjSense::Minimize`, `MatrixFormat::Colwise`).
-- **Overloads** get a suffix: `set_option_value_bool` / `_int` / `_double` / `_string`; `pass_model`, `pass_model_lp`, `pass_model_raw`; `change_cols_bounds_by_range` / `_by_set` / `_by_mask`.
+- **Names.** C++ `camelCase` methods are `snake_case`. Member fields keep their trailing underscore (`num_col_`, `a_matrix_`, `col_cost_`). Enum values drop the `k` (`HighsStatus::Ok`, `HighsModelStatus::Optimal`, `ObjSense::Minimize`, `MatrixFormat::Colwise`).
+- **Overloads** get a suffix:
+  - `set_option_value_bool` / `_int` / `_double` / `_string`;
+  - `pass_model`, `pass_model_lp`, `pass_model_raw`;
+  - `change_cols_bounds_by_range` / `_by_set` / `_by_mask`.
 - **Nullable pointers** are `Option<&[T]>` or `Option<&mut [T]>`. The six output pointers of `getCols`/`getRows` are one `GetOut` struct of optional slices.
-- **Output parameters** stay output parameters (`get_info_value_double(&self, name, &mut f64) -> HighsStatus`), because the status code is part of what is compared.
+- **Output parameters** stay output parameters, because the status code is part of what is compared. For example, `get_info_value_double(&self, name, &mut f64) -> HighsStatus`.
 - **Strings** that are model names are `Vec<u8>` or `&[u8]`; option names and file names are `&str`.
 - **`HighsInt`** is `i32`, or `i64` with the feature `highsint64`. Infinity is `f64::INFINITY` (`K_HIGHS_INF`).
 
@@ -88,112 +129,121 @@ The API rules were fixed on 7 December (PLAN.md §10): the port's own types cros
 | `HighsBasis` | `lp_data::hstruct` | `valid`, `alien`, `col_status`, `row_status` (`HighsBasisStatus`). |
 | `HighsInfo` | `lp_data::highs_info` | `simplex_iteration_count`, objective values, infeasibility counts and sums. |
 | `HighsStatus`, `HighsModelStatus` | `lp_data::highs_status`, `lp_data::hconst` | As upstream. |
+| `Outside` | `embed` | How a call left the ported domain (section 6). |
 
-### What `Highs` offers today (about 200 public methods)
+### What `Highs` offers (about 250 public methods)
 
 - **Options, info, run data:** set, get, read and write; `pass_options`, `reset_options`.
 - **Models:** `pass_model*`, `pass_hessian*`, names, `read_model` (MPS free and fixed, LP), `write_model`, linear objectives.
-- **Solving:** `run` for an LP; `set_basis`, `set_solution`, `read_basis`, `read_solution`, `write_basis`, `write_solution`; callbacks (`set_callback`, `start_callback`, `stop_callback`; logging and the simplex interrupt are live).
-- **Changes:** `add_col(s)`, `add_var(s)`, `add_row(s)`; `change_col_cost`, `change_col_bounds`, `change_row_bounds`, `change_coeff`, integrality, sense and offset, each also by range, set and mask; `delete_cols_*`, `delete_rows_*`; `scale_col`, `scale_row`; `get_cols_*`, `get_rows_*`, `get_coeff`.
-- **Basis and analysis:** `get_basic_variables`, `get_basis_inverse_row` / `_col`, `get_basis_solve`, `get_basis_transpose_solve`, `get_reduced_row` / `_column`, `get_kappa`, `get_dual_ray`, `get_primal_ray`, `get_dual_unboundedness_direction`, `get_ranging`, `get_standard_form_lp`, `get_fixed_lp`, `get_iis`, `write_iis_model`, `feasibility_relaxation`, `get_objective_bound_scaling`, `put_iterate` / `get_iterate`.
-- **Below the class**, the layers are public too: `simplex::hekk::HEkk`, `simplex::happ::solve_lp_simplex` on a `HighsLpSolverObject`, `util::hfactor::HFactor`, `simplex::hsimplex_nla`, the readers and writers in `io`, the LP utilities in `lp_data::highs_lp_utils`.
+- **Solving:**
+  - `run` for an LP, and for a MIP within the limits of section 6;
+  - `presolve`, `postsolve`, `get_presolved_lp`, `write_presolved_model`;
+  - `set_basis`, `set_solution`, `read_basis`, `read_solution`, `write_basis`, `write_solution`;
+  - callbacks: `set_callback`, `start_callback` and `stop_callback`; logging and the simplex interrupt are live.
+- **Changes:**
+  - `add_col(s)`, `add_var(s)`, `add_row(s)`;
+  - `change_col_cost`, `change_col_bounds`, `change_row_bounds` and `change_coeff`, plus integrality, sense and offset, each also by range, set and mask;
+  - `delete_cols_*`, `delete_rows_*`; `scale_col`, `scale_row`;
+  - `get_cols_*`, `get_rows_*`, `get_coeff`.
+- **Basis and analysis:**
+  - `get_basic_variables`, `get_basis_inverse_row` / `_col`, `get_basis_solve`, `get_basis_transpose_solve`, `get_reduced_row` / `_column`, `get_kappa`;
+  - `get_dual_ray`, `get_primal_ray`, `get_dual_unboundedness_direction`, `get_ranging`;
+  - `get_standard_form_lp`, `get_fixed_lp`, `get_iis`, `write_iis_model`, `feasibility_relaxation`, `get_objective_bound_scaling`, `put_iterate` / `get_iterate`.
+- **Below the class**, the layers are public too:
+  - `simplex::hekk::HEkk`;
+  - `simplex::happ::solve_lp_simplex` on a `HighsLpSolverObject`;
+  - `util::hfactor::HFactor`, `simplex::hsimplex_nla`;
+  - the readers and writers in `io`;
+  - the LP utilities in `lp_data::highs_lp_utils`.
 
 ## 5. A complete, checked example
 
-This program was compiled and run against `83caba0` (output below it).
+[`crates/highs-rust/examples/solve_lp.rs`](../crates/highs-rust/examples/solve_lp.rs) builds a two-variable LP, solves it, changes a bound and re-solves from the basis, all inside `embed::guarded`. CI compiles it with the library's tests.
 
-```rust
-use highs_rust::cxx::ub;
-use highs_rust::highs::Highs;
-use highs_rust::lp_data::hconst::{HighsModelStatus, MatrixFormat, ObjSense};
-use highs_rust::lp_data::highs_lp::HighsLp;
-use highs_rust::lp_data::highs_status::HighsStatus;
-
-fn main() {
-    // min -x - y  s.t.  x + y <= 4,  x + 2y <= 3,  x, y >= 0
-    let mut lp = HighsLp::default();
-    lp.num_col_ = 2;
-    lp.num_row_ = 2;
-    lp.col_cost_ = vec![-1.0, -1.0];
-    lp.col_lower_ = vec![0.0, 0.0];
-    lp.col_upper_ = vec![f64::INFINITY, f64::INFINITY];
-    lp.row_lower_ = vec![f64::NEG_INFINITY, f64::NEG_INFINITY];
-    lp.row_upper_ = vec![4.0, 3.0];
-    lp.sense_ = ObjSense::Minimize;
-    lp.a_matrix_.format_ = MatrixFormat::Colwise;
-    lp.a_matrix_.num_col_ = 2;
-    lp.a_matrix_.num_row_ = 2;
-    lp.a_matrix_.start_ = vec![0, 2, 4];
-    lp.a_matrix_.index_ = vec![0, 1, 0, 1];
-    lp.a_matrix_.value_ = vec![1.0, 1.0, 1.0, 2.0];
-
-    let mut h = Highs::new();
-    assert_eq!(h.set_option_value_bool("output_flag", false), HighsStatus::Ok);
-    assert_eq!(h.set_option_value_string("presolve", "off"), HighsStatus::Ok);
-    assert_eq!(h.set_option_value_string("solver", "simplex"), HighsStatus::Ok);
-    assert_eq!(h.set_option_value_int("threads", 1), HighsStatus::Ok);
-    assert_eq!(h.pass_model_lp(lp), HighsStatus::Ok);
-
-    let (status, notes) = ub::capture(|| h.run());
-    assert!(notes.is_empty());
-    assert_eq!(status, HighsStatus::Ok);
-    assert_eq!(*h.get_model_status(), HighsModelStatus::Optimal);
-    println!("x = {:?}, objective {}", h.get_solution().col_value, h.get_objective_value());
-
-    // A re-solve from the current basis after a change
-    assert_eq!(h.change_col_bounds(0, 0.0, 2.0), HighsStatus::Ok);
-    h.run();
-    println!("objective {} after {} iterations", h.get_objective_value(), h.get_info().simplex_iteration_count);
-}
+```sh
+cargo run --release -p highs-rust --example solve_lp
 ```
 
 ```
 x = [3.0, 0.0], objective -3
-objective -2.5 after 1 iterations
+objective -2.5 after the bound change; simplex iterations: 1
 ```
 
-Depend on it by revision, so that a later phase cannot change behaviour under a consumer:
+Depend on a release tag or a revision, so that a later phase cannot change behaviour under a consumer:
 
 ```toml
-highs-rust = { git = "https://github.com/dietmarwo/highs-rust", rev = "83caba05a7f8aae18a4546ddeedbf207bee6eae9" }
+highs-rust = { git = "https://github.com/dietmarwo/highs-rust", tag = "v0.1.0" }
 ```
 
 ## 6. Where the port stops, and what a caller must do about it
 
 There are three ways a call leaves the ported domain. A caller that embeds the library has to handle all three.
 
-| Case | What the port does | What the caller sees |
+| Case | What the port does | `embed::Outside` |
 |---|---|---|
-| **Code of a later phase** (presolve, IPX, MIP, QP, PDLP, HiPO, more than one thread, ICrash, crossover) | `cxx::ub::not_ported(what)` | A panic with the message `not yet ported: <what>`. |
-| **Undefined behaviour in the original** (an uninitialised read, an index out of range: hazards H-numbers in PLAN.md §8) | `cxx::ub::note(what)`, then a defined course (zero, or the access is skipped) | Nothing, unless the call runs inside `ub::capture`, which returns the notes. After a note the result is not comparable with the original and may be wrong; a panic can follow. |
-| **The original does not end** (H48: a NaN cost in the dual simplex) | `cxx::ub::endless(what)` | A panic with `the original does not end: <what>`. |
+| **Code of a later phase** (IPX for an LP, crossover, QP, PDLP, HiPO, more than one thread, a MIP that needs the search) | `cxx::ub::not_ported(what)` panics with `not yet ported: <what>` | `NotPorted(what)` |
+| **Undefined behaviour in the original** (an uninitialised read or an index out of range: the H numbers in PLAN.md §8) | `cxx::ub::note(what)`, then a defined course (zero, or the access is skipped) | `Undefined(notes)`. The result is not comparable with the original and may be wrong; a panic can follow. |
+| **The original does not end** (H48: a NaN cost in the dual simplex) | `cxx::ub::endless(what)` panics | `Endless(what)` |
 
-**The rule for an embedding caller:** run every call that can solve inside `ub::capture` and `std::panic::catch_unwind`; treat a non-empty note list or a panic as "outside the ported domain" and do not use the result. The `highs` program does exactly this and exits with 3 (later phase), 4 (note, also when a panic follows) or 101 (anything else, a bug).
+Any other panic is a bug in the port and comes back as `Outside::Panic`.
 
-**Options a caller must set today:**
+**The rule for an embedding caller:** run every call that can solve inside `embed::guarded`, and do not use the result of a call that returns `Err`. After an error, discard the `Highs` object. With `AssertUnwindSafe` around a `&mut Highs`, its state is no longer meaningful.
+
+The `highs` program does exactly this. It exits with:
+
+- 2: a command line that `cli11` does not port;
+- 3: a later phase;
+- 4: undefined in the original, or does not end;
+- 101: a bug.
+
+Otherwise, as HiGHS: 0, 1 for a warning, 255 for an error.
+
+**Options a caller must set:**
 
 | Option | Value | Why |
 |---|---|---|
-| `presolve` | `"off"` | Presolve is Phase 9. The default `"choose"` reaches the stub. |
-| `threads` | `1` | The default 0 starts more than one worker on a multi-core machine, which is Phase 15. |
-| `solver` | `"simplex"` | Keeps the solver selection from choosing IPX or PDLP. |
+| `threads` | `1` | The default 0 means one worker per core; more than one is Phase 15. |
+| `solver` | `"simplex"` | Keeps the solver selection from choosing IPX for an LP. |
 | `output_flag` | `false`, or a log callback | Logging otherwise goes to standard output. |
 
-**Things that work but are outside the exactness claim:** real time limits (the clock decides), `highs_analysis_level` above 1 (timer reports), `timeless_log = off`.
+Presolve can stay at its default for LPs.
 
-**Input a caller must not pass:** NaN in costs or matrix values (H48: the dual simplex does not end, in the original too). LP-IP-craft's `Model::new` validation should make this impossible; the adapter should still assert it.
+**MIPs.** With the default options, a MIP is solved only when presolve reduces it to empty and output is off. Otherwise it reports `NotPorted("HighsMipSolver (Phase 11)")`.
 
-**Hazards an integrator can meet** (all are upstream behaviour that the port reproduces or notes):
+**Port-only options.** These are not HiGHS options. All are off by default. `reset_options` turns the first two off, and `get_bool_option_values` reports them.
+
+| Option | Effect |
+|---|---|
+| `rust_serial_mip` | Runs the serial MIP backend: root LP, separation, heuristics and tree search, plus the root and tree closures. It does **not** replay HiGHS's search yet, so its answers can differ from HiGHS. Nested sub-MIPs set it themselves. LP-IP-craft's `HighsRustSerialMipSolver` sets it. With it, developer logging of MIP presolve is also admitted. |
+| `rust_node_reoptimization` | An embedding extension for node LPs: it keeps factorizations, edge weights and bases between successive LP re-solves. It applies only to quiet, serial dual-simplex LP re-solves without presolve; these re-solves are not compared with HiGHS. Counters are read with `get_info_value_int("rust_node_…")`. |
+| `rust_node_keep_parent_basis` | With `rust_node_reoptimization`: a one-shot hint that the next child shares the current basis with a queued sibling. |
+
+**Outside the exactness claim, but working:**
+
+- real time limits (the clock decides);
+- `highs_analysis_level` above 1 (timer reports);
+- `timeless_log = off`.
+
+**Input a caller must not pass:** NaN in costs or matrix values. With H48, the dual simplex does not end, in the original too. The port stops with `Endless`.
+
+**Hazards an integrator can meet.** All are upstream behaviour that the port reproduces or notes:
 
 - **H52:** `simplex_dualize_strategy = 1` together with `simplex_unscaled_solution_strategy = 2` replaces the user's LP by its dual. Do not set both.
 - **H53:** `get_basic_variables` followed by `run` at `highs_debug_level >= 2` crashes the original. Keep the debug level at 0 or 1.
+- **H57:** a MIP run sets `objective_bound` to infinity and does not restore it.
 - **H67:** with `write_model_file` set, `run` can return a warning without solving.
-- **H70, H71:** `get_basic_variables` after a change that makes the basis alien, and `get_iterate` after the dimensions changed, read stale data in the original; the port notes both.
+- **H70, H71:** two calls read stale data in the original, and the port notes both:
+  - `get_basic_variables` after a change that makes the basis alien;
+  - `get_iterate` after the dimensions changed.
 - **H34:** names can go stale after deletions; messages that print a name may be rejected.
 
-## 7. Speed: a first measurement
+## 7. Speed
 
-Measured on 9 December on the work machine (two shared cores, not pinned): the same program in C++ against the reference library (GCC `-O3`) and in Rust against the port (`cargo build --release`, default profile). `presolve = off`, `solver = simplex`, one thread, model read once per repetition, **solve time only, best of 7**. Iteration counts and objectives are identical in every row, as the gate promises.
+All numbers below come from one machine with two shared cores, not pinned. In every row the pivots and objectives are identical to C++, as the gate promises.
+
+**After the first kernel campaign (9 December).** Sixty trials kept two changes; see [performance/kernel-campaign-60-log.md](performance/kernel-campaign-60-log.md). On its three-way panel, the port runs at a median of **1.034×** C++ for the dual simplex and **1.083×** for the primal. Upper FTRAN is the largest remaining cost.
+
+**First measurement (9 December, before any optimisation).** The same program in C++ against the reference library (GCC `-O3`) and in Rust against the port (`cargo build --release`). Settings: `presolve = off`, `solver = simplex`, one thread. The model is read once per repetition; the table shows **solve time only, best of 7**.
 
 | Model | Dual simplex: C++ s | Rust s | Ratio | Primal simplex: C++ s | Rust s | Ratio |
 |---|---:|---:|---:|---:|---:|---:|
@@ -212,85 +262,36 @@ Measured on 9 December on the work machine (two shared cores, not pinned): the s
 | **Median ratio** | | | **1.10** | | | **1.11** |
 | **Sum of times** | 1.086 | 1.169 | **1.08** | 3.548 | 4.189 | **1.18** |
 
-- This is **indicative, not the P1 protocol** of the LP-IP-craft plan: twelve small Netlib models, a shared machine, no pinning, no split into factor, price and ratio test.
-- A second build with LTO and one codegen unit gave no clear gain within the noise.
-- The port has had no optimisation at all so far: it is the literal translation with bounds checks.
+These numbers are indicative: twelve small Netlib models on a shared machine. They are not a protocol measurement.
 
 ## 8. Using it from LP-IP-craft
 
-### What fits together already
+LP-IP-craft depends on the port through the optional crate `lp-ip-craft-highs` (`crates/highs`), pinned to a highs-rust revision. Its `VERSION` constant says which. The crate is not a dependency of `lp-ip-craft-native`; that crate's dependency audit forbids it.
 
-| LP-IP-craft (crate `lp-ip-craft`, `crates/core`) | highs-rust |
+| Adapter type | Port route |
 |---|---|
-| `Model`: `sense`, `objective`, `objective_offset`, `variables: Bounds`, `kinds`, `matrix: CsrMatrix`, `rows: Bounds` | `HighsLp`: `sense_`, `col_cost_`, `offset_`, `col_lower_`/`col_upper_`, `integrality_`, `a_matrix_`, `row_lower_`/`row_upper_` |
-| `CsrMatrix` (`pattern.indptr`, `pattern.indices`, `values`, `usize` indices) | `HighsSparseMatrix` with `format_ = Rowwise` (`start_`, `index_`, `value_`, `HighsInt` indices). `pass_model` takes row-wise matrices and makes them column-wise itself (checked on 9 December with an asymmetric matrix), so the adapter needs no transposition. |
-| `Options { tolerances: { feasibility, integrality }, threads }` | `primal_feasibility_tolerance`, `dual_feasibility_tolerance` (later `mip_feasibility_tolerance`); `threads` must be 1 |
-| `WarmStart { primal }` | `set_solution` takes a primal point (it matters as a MIP start from Phase 11 on). What warm-starts the simplex is a basis: `set_basis`, or simply the basis the object keeps between runs. |
-| `CancellationToken` | The simplex interrupt callback (`K_CALLBACK_SIMPLEX_INTERRUPT`, set `user_interrupt`) |
-| `SolveResult { status, candidate, evaluation, duals, best_bound, nodes, iterations, backend }` | `get_model_status`, `get_solution`, `get_info`, `get_basis` |
-| `check::evaluate`, `check::lp_residuals`, `bound::safe_dual_bound` | Applied by the adapter to what the port returns: the point is checked on the original model, and **for an LP the bound can be verified independently** from the row duals. |
-| `trait LpIpSolver` | Implemented by a new adapter type; `NativeSolver` stays as it is. |
-| `simplex_ab::Engine` (`solve(Request) -> Answer`, `tableau_row`), behind the feature `simplex-ab` | `change_cols_bounds_*`, `change_cols_cost_*`, `set_basis`, `run`, `get_basis`, `get_solution`, rays, `get_reduced_row` |
+| `HighsRustSolver` | LP, presolve off, serial dual simplex. Points and LP optimality are checked in original model units, and a conservative bound comes from the row duals. |
+| `HighsRustPresolvingSolver` | LP with the port's presolve for cold solves; a submitted warm start is kept. |
+| `HighsRustMipSolver` | MIP without `rust_serial_mip`: only the MIPs the port completes exactly, otherwise `Error::Unsupported`. |
+| `HighsRustSerialMipSolver` | MIP with `rust_serial_mip`: the serial backend, with checked starts and incumbents. |
+| `simplex_ab::factory` (feature `simplex-ab`) | The node-LP engine for the native comparison harness, with `rust_node_reoptimization`. |
 
-### Constraints on the LP-IP-craft side
+Points that held up in the adapter:
 
-- **The dependency audit** in CI fails if `highs`, `bindgen`, `cmake`, `blas` or `lapack` appears in `cargo tree -p lp-ip-craft-native`. So the port must not become a dependency of `lp-ip-craft-native`; it belongs in a separate optional crate (the plan calls it `lp-ip-craft-highs`).
-- **Toolchain.** LP-IP-craft: MSRV 1.85, edition 2024, `--locked`. The port (1.80, edition 2021) is compatible. A git dependency by revision works with `--locked` once `Cargo.lock` holds it.
-- **`simplex_ab::Engine: Send`,** and `Highs` is not `Send`. The adapter has to create the `Highs` object on the thread that uses it (inside the call or in a thread-local), not move one across threads.
-- **Platforms.** LP-IP-craft's CI runs on Linux, macOS and Windows. The port links six C library functions from `libm`, `snprintf`, `strtod`/`atof`/`sscanf`/`atoi`/`strtol` and `clock_gettime` by name. Linux works. macOS has all of them but has not been tried. Windows does not link as it is (`clock_gettime`; `snprintf` is not an exported symbol of the UCRT). Until the port has a `portable` feature, the adapter crate can only be built and tested on Linux.
-- **Two HiGHS pins.** LP-IP-craft's CI and reference harness use HiGHS 1.16.0 (`highspy==1.16.0`, `f3f113d`); the port is 1.16.1.
-- **No C or C++ solver** stays true for `lp-ip-craft-native`. For the adapter crate the honest statement is: pure Rust source that calls the C library for number formatting, number parsing, six `libm` functions and the clock.
-
-### A sketch of the adapter (LP only, today's port)
-
-```rust
-pub struct HighsRustSolver;   // creates its Highs inside solve(): Highs is not Send
-
-impl LpIpSolver for HighsRustSolver {
-    fn solve(&mut self, model: &Model, options: &Options, start: Option<&WarmStart>,
-             cancel: &CancellationToken) -> Result<SolveResult> {
-        options.validate()?;
-        if model.is_mip() { return Err(Error::Unsupported("highs-rust: MIP is Phase 11".into())); }
-        if options.threads != 1 { /* say so in effective_options and use 1 */ }
-        let lp = to_highs_lp(model)?;                 // row-wise matrix, usize -> HighsInt checked
-        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            ub::capture(|| {
-                let mut h = Highs::new();
-                // output_flag = false, presolve = off, solver = simplex, threads = 1, tolerances
-                // pass_model_lp(lp), optional set_solution(start), interrupt callback, run()
-                // read status, solution, basis, info
-            })
-        }));
-        // panic "not yet ported: ..."  -> Err(Error::Unsupported(...))
-        // notes not empty, or another panic -> Err(Error::Backend("outside the ported domain: ..."))
-        // otherwise: check::evaluate on the ORIGINAL model, lp_residuals, safe_dual_bound,
-        //            map HighsModelStatus -> Status, fill BackendReport ("highs-rust", "1.16.1+83caba0")
-    }
-}
-```
-
-Points to get right, each worth a test in the adapter crate:
-
-1. **Sign conventions of duals.** Do not assume them. Check `row_dual` and `col_dual` against `check::lp_residuals` on a minimise and on a maximise model before trusting the mapping to `Duals { row_duals, reduced_costs }`.
-2. **Status mapping.** `Optimal`, `Infeasible`, `Unbounded`, `UnboundedOrInfeasible`, `TimeLimit`, `IterationLimit`, `Interrupt` map directly; `ObjectiveBound` is `ObjectiveLimit`; `SolveError`, `Unknown` and the rest become `NumericalFailure` or `Unknown` with the raw status in `backend.raw_status`.
-3. **Index width.** `usize` to `i32`: reject models with more than `i32::MAX` nonzeros, or build the adapter with `highsint64`.
-4. **Binary variables** become `HighsVarType::Integer` with bounds [0, 1] when MIP arrives.
-5. **The matrix from an MPS file read by the port** has `a_matrix_.num_col_ == num_row_ == 0` until `pass_model` sets them (PLAN.md §10, rule 4). Models built by the adapter should set both.
-
-### What LP-IP-craft can use today, before any further porting
-
-- **An LP engine without presolve**, for comparison on the cold LP panel and as a second opinion in tests.
-- **A node-LP engine with warm starts** through the `simplex-ab` seam: the model-change and basis API are gated, including re-solves from a modified basis. This removes the C++ build from that harness.
-- **HiGHS-identical readers and writers** for MPS and LP files.
-- **Analysis functions**: ranging, IIS, feasibility relaxation, rays, basis inverse rows (tableau rows for cuts).
-- **Replacements for `crates/native/src/highs_layers` modules** that the port now covers bit for bit: `random`, `pdq_order`, `compensated`, `highs_hash`, `factor`, `factor_build`, `dual_phase`, `dual_choose`, `pricing`.
+- **`Highs` is not `Send`.** The adapter creates its `Highs` on the thread that uses it.
+- **`pass_model` takes row-wise matrices** and makes them column-wise itself, so a CSR model goes in without transposition.
+- **Duals.** The adapter's tests compare duals and bounds in the original sense with LP-IP-craft's native solver, instead of assuming a sign convention.
+- **Index width.** `usize` to `HighsInt` is a checked conversion. An index that does not fit is rejected as invalid input.
+- **A matrix read from an MPS file** has `a_matrix_.num_col_ == num_row_ == 0` until `pass_model` sets them (PLAN.md §10, rule 4).
+- **Platforms.** The port links C library functions by name: `snprintf`, `strtod`, six `libm` functions and `clock_gettime`. Linux works. macOS is untested. Windows does not link. So the adapter is built and tested on Linux only, and stays out of LP-IP-craft's Python wheel.
 
 ## 9. Working in the port: rules that held up
 
-- **Translate, do not improve.** Keep the arithmetic order, the loop order, the container growth. A "moved" object must really be moved: a clone lost a vector's capacity and showed up as a stale name two stages later.
+- **Translate, do not improve.** Keep the arithmetic order, the loop order and the container growth. A "moved" object must really be moved: a clone lost a vector's capacity and showed up as a stale name two stages later.
 - **Write the gate with the port**, and make arguments wrong on purpose.
 - **Classify every panic.** A panic is a port bug, a later phase, or undefined behaviour in the original; it is never left unexplained.
 - **Verify every upstream finding against the unmodified reference** through its public interface before writing it down. Drafts go to `docs/upstream/`; filing is Dietmar's decision.
 - **Run 50×** before closing a stage.
-- **Mutation checks run in a copy of the tree.** After later stages, check that every mutant pattern still applies (six had gone stale by the end of Phase 8).
-- **Division of work that worked:** Opus agents port and write gate code from a written brief; the main session plans, reviews, reruns the gates, classifies, verifies and logs. Agents survive usage limits and restarts through their transcripts; long runs are restartable scripts; the verified state is pushed after each stage.
+- **Run mutation checks in a copy of the tree.** After each stage, check that every mutant pattern still applies exactly once; patterns go stale as the code moves.
+- **Keep port-only behaviour behind port-only options.** A result that does not replay the reference must not appear under HiGHS's own options. The serial MIP backend was moved behind `rust_serial_mip` for this reason.
+- **Division of work that worked.** Agents port and write gate code from a written brief. The main session plans, reviews, reruns the gates, classifies, verifies and logs. Long runs are restartable scripts, and the verified state is pushed after each stage.

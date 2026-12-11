@@ -1,6 +1,6 @@
 # highs-rust: work log for Phase 7
 
-Started 7 December 2026 · Upstream HiGHS v1.16.1 (`ae2dc9ee98`) · Previous log: LOG-phase6.md
+Started 7 December 2026 · Upstream HiGHS v1.16.1 (`ae2dc9ee98`) · Previous log: [phase6.md](phase6.md)
 
 Dietmar asked to continue with Phase 7, the simplex solver: about 20,200 lines in `highs/simplex` beyond Phase 6's `HSimplexNla`.
 
@@ -680,4 +680,4 @@ P7-M1 to P7-M214 (stages 7a to 7c) were last run at the end of 7c. For this sign
 - **Hazards found in the phase:** H44 to H56. Four have reproducers against the unmodified library: H52 (CLI), H53 (public API), and H48 and H49 through the test harness.
 - **Open:** PAMI and SIP run with the serial semantics of one thread (R11); more threads are Phase 15.
 
-**Next: Phase 8**, the LP driver (LOG-phase8.md).
+**Next: Phase 8**, the LP driver ([phase8.md](phase8.md)).
