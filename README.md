@@ -1,3 +1,5 @@
+![highs-rust: linear and mixed-integer optimization in Rust](docs/images/banner.png)
+
 # highs-rust
 
 [![CI](https://github.com/dietmarwo/highs-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/dietmarwo/highs-rust/actions/workflows/ci.yml)
