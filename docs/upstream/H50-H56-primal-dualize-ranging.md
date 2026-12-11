@@ -4,7 +4,7 @@
 
 All references are to v1.16.1 (`ae2dc9ee98`), `highs/`.
 
-**How they were found.** The tests drive `HEkk` and `solveLpSimplex` directly, on a `HighsLpSolverObject` built as `Highs` builds it, and compare every state with a Rust port. H52 and H53 have reproducers through the public interface (below); the others do not yet. Where the text says "the reference crashed", the unmodified release library crashed on a replay of the test program. The replay programs are not in this folder; `HIGHS_ORACLE_PANIC_DIR` writes them and `lp_simplex_panic_replay` runs them (see LOG-phase7.md).
+**How they were found.** The tests drive `HEkk` and `solveLpSimplex` directly, on a `HighsLpSolverObject` built as `Highs` builds it, and compare every state with a Rust port. H52 and H53 have reproducers through the public interface (below); the others do not yet. Where the text says "the reference crashed", the unmodified release library crashed on a replay of the test program. The replay programs are not in this folder; `HIGHS_ORACLE_PANIC_DIR` writes them and `lp_simplex_panic_replay` runs them (see docs/logs/phase7.md).
 
 ## H50: the primal steepest edge check is always on
 

@@ -1,7 +1,7 @@
 //! Port of `highs/simplex/HEkk.h` and `HEkk.cpp`: the simplex solver's
 //! data and the operations that the dual and primal solvers share.
 //!
-//! # Differences in form (see LOG-phase7.md, stage 7b)
+//! # Differences in form (see docs/logs/phase7.md, stage 7b)
 //!
 //! - `callback_`, `options_` and `timer_` are shared handles
 //!   (`Option<Rc<RefCell<…>>>`), the original's pointers.
@@ -11,7 +11,7 @@
 //!   `getScaledAMatrixPointer` returns for a scaled LP not yet scaled).
 //! - `iteration_trace` is a port-only hook for the gates; see `bailout`.
 //!
-//! The file is ported in parts; LOG-phase7.md lists what is still to come.
+//! The file is ported in parts; docs/logs/phase7.md lists what is still to come.
 
 use crate::cxx::printf::Arg;
 use crate::io::highs_io::{highs_log_dev, highs_log_user};

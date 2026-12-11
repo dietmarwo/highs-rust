@@ -1,13 +1,19 @@
 # highs-rust: plan for an exact, layer-by-layer Rust port of HiGHS
 
-7 December 2026, updated 9 December 2026 · Upstream: HiGHS v1.16.1, commit `ae2dc9ee98` (2 Dec 2026), pinned in `upstream.lock`
+7 December 2026, updated 11 December 2026 (release 0.1.0) · Upstream: HiGHS v1.16.1, commit `ae2dc9ee98` (2 Dec 2026), pinned in `upstream.lock`
 
 ## Summary
 
 - **Goal.** A pure-Rust HiGHS that, given the same model and options, takes the same decisions and returns the same numbers as the C++ original: same pivots, same branch-and-bound nodes, same objective bits, same log text apart from times.
 - **Method.** Port one layer at a time, bottom up. A layer is accepted only when differential tests against the compiled C++ show identical behaviour. Later layers therefore never have to debug earlier ones.
 - **Size.** About 222,000 lines of C++ (HiGHS plus the third-party code it compiles in, without CUDA and test code), in 15 phases. The largest phases are MIP (34k lines), HiPO (27k), IPX (23k), the `Highs` driver (21k) and simplex (20k).
-- **Phases 1–8 are done** (see LOG.md and LOG-phases-2-4.md to LOG-phase8.md). Phase 1 built the test oracle, both reference builds and the scalar kernels; Phases 2–6 added the containers, the data model, options and logging, all file I/O, the LP and model utilities, and the basis factorisation; Phase 7 the simplex solver; Phase 8 the LP driver (the `Highs` class and the `highs` program). Every layer is gated in both integer widths, with a mutation check (§6, §6a, §6b).
+- **Phases 1–8 are done.** The work logs are in [docs/logs/](docs/logs/).
+  - Phase 1 built the test oracle, both reference builds and the scalar kernels.
+  - Phases 2–6 added the containers, the data model, options and logging, all file I/O, the LP and model utilities, and the basis factorisation.
+  - Phase 7 added the simplex solver, and Phase 8 the LP driver (the `Highs` class and the `highs` program).
+
+  Every layer is gated in both integer widths, with a mutation check (§6, §6a, §6b).
+- **Phases 9–11 are in progress,** delivered as reviewed checkpoints ([docs/checkpoints/](docs/checkpoints/)). Done so far: LP presolve (9a) and BasicLU (10a). Partly done: MIP presolve (9b), IPX for the analytic centre (10b), and the MIP data structures (11a). A serial MIP backend (11b) sits behind the port-only option `rust_serial_mip`, because it does not yet replay HiGHS's search.
 - **What is left, and in which order:** [docs/completion-plan.md](docs/completion-plan.md). **How to use the port, and from LP-IP-craft:** [docs/implementation-context.md](docs/implementation-context.md) and [docs/lp-ip-craft-plan.md](docs/lp-ip-craft-plan.md).
 
 ## 1. What "exact" means
@@ -37,11 +43,11 @@ The oracle takes two forms:
 - **Shims** (`crates/highs-oracle/shim/*.cpp`): small C++ files compiled with the reference flags against the unmodified upstream headers and sources. They expose `extern "C"` entry points for unit- and trace-level tests and contain only test plumbing, never HiGHS logic.
 - **The full library and CLI**, for end-to-end comparisons.
 
-For trace gates (Phase 7 onwards; Phase 6 compares whole states after every operation and needs none), the plan was a patch set of trace hooks in a separate traced reference build. Phase 7 found a way without patching: `HEkk::bailout()` calls the user callback for `kCallbackSimplexInterrupt` once per iteration. The shim registers that callback and dumps the solver state from it, the port does the same, and the reference stays the unmodified library (LOG-phase7.md). Later phases fall back to the patch set only where the original offers no such hook.
+For trace gates (Phase 7 onwards; Phase 6 compares whole states after every operation and needs none), the plan was a patch set of trace hooks in a separate traced reference build. Phase 7 found a way without patching: `HEkk::bailout()` calls the user callback for `kCallbackSimplexInterrupt` once per iteration. The shim registers that callback and dumps the solver state from it, the port does the same, and the reference stays the unmodified library ([docs/logs/phase7.md](docs/logs/phase7.md)). Later phases fall back to the patch set only where the original offers no such hook.
 
 ## 3. Translation rules
 
-- **R1 Structure.** One Rust module per C++ file, named after it in snake_case, with functions in the same order. Each module names its upstream file. `docs/MAPPING.md` (from Phase 2 on, generated) lists every file → module pair with its phase and status.
+- **R1 Structure.** One Rust module per C++ file, named after it in snake_case, with functions in the same order. Each module names its upstream file in its module documentation. Exception: the LP presolve of 9a, and the MIP presolve built on it, rebuild the C++ rules in segments and keep the postsolve stack as a Rust list of reductions; their results are gated bitwise (open decision, [docs/completion-plan.md](docs/completion-plan.md) §4).
 - **R2 Arithmetic.** The same operations in the same order and grouping: no algebraic rewrites, no `mul_add`, no iterator `sum()` unless the order is provably the same. Two specific substitutions:
   - `std::min`/`std::max` become `cxx::min`/`cxx::max`, because Rust's `f64::min` differs for NaN and ±0.
   - `std::abs`, `floor`, `sqrt` and similar exact functions map to Rust's.
@@ -94,9 +100,9 @@ The cycle comes from headers that bundle data with algorithms: for example, `Hig
 | **6 ✅** | Basis factorisation: `HFactor` (build, `ftran`/`btran`, all update types), `HSimplexNla` (scaling, product form, freeze) | 5.7k | Same pivot sequence; L and U arrays bitwise; solves and updates bitwise on random right-hand sides and on bases of the instance models. Bases from simplex traces are covered by Phase 7's trace gate |
 | **7 ✅** | Simplex: `HEkk`, dual (`RHS`, `Row`, PAMI), primal, `HSimplex`, analysis and report. Moved in: `HighsCallback` (from 8) | 20.2k | Per-iteration trace equality on all LP instances for every serial strategy; final solution bitwise |
 | **8 ✅** | LP driver: `Highs` class, `HighsSolve`, `HighsInterface` (model changes), callbacks, IIS, solver selection, `highs::parallel` with serial semantics, `app/RunHighs` | 21.0k | `highs` CLI on the LP set: logs with times masked, status and solution files identical; scripted model-modification sequences identical |
-| 9 | Presolve and postsolve: `HPresolve` and all its rules, `HighsPostsolveStack`, `ICrash` | 18.0k | Same reduction sequence; reduced model bitwise; postsolve bitwise on LP and MIP instances |
-| 10 | IPX and crossover: `ipx`, `basiclu`, `IpxWrapper` | 23.0k | IPM iteration trace and crossover identical |
-| 11 | MIP: domain, cliques, implications, cuts and separators, heuristics, search, node queue, pseudocosts, conflicts, feasibility jump; `HighsSymmetry` | 34.2k | Node-level trace identical with `threads = 1` on the MIPs in `check/` and the MIPLIB panel; final results identical |
+| 9 ◐ | Presolve and postsolve: `HPresolve` and all its rules, `HighsPostsolveStack`, `ICrash` | 18.0k | Same reduction sequence; reduced model bitwise; postsolve bitwise on LP and MIP instances |
+| 10 ◐ | IPX and crossover: `ipx`, `basiclu`, `IpxWrapper` | 23.0k | IPM iteration trace and crossover identical |
+| 11 ◐ | MIP: domain, cliques, implications, cuts and separators, heuristics, search, node queue, pseudocosts, conflicts, feasibility jump; `HighsSymmetry` | 34.2k | Node-level trace identical with `threads = 1` on the MIPs in `check/` and the MIPLIB panel; final results identical |
 | 12 | QP: `qpsolver` (QUASS) | 5.1k | Iteration trace |
 | 13 | PDLP on CPU: cuPDLP-C, HiPDLP | 13.2k | Iteration trace |
 | 14 | HiPO and its dependencies: AMD, METIS, RCM, QDLDL, the BLAS routines HiPO calls | 27.3k | Iteration trace. BLAS results must follow the reference BLAS summation order, so the used routines are ported, not linked. |
@@ -109,7 +115,7 @@ The cycle comes from headers that bundle data with algorithms: for example, `Hig
 
 The critical path is 9a → 10a, 10b and 11a (in any order) → 9b → 11b → 11c → 11d → 11e. Crossover (10c), ICrash (9c), QP (12) and PDLP (13) are off that path.
 
-Phase 14 is optional (see §9) and Phase 15 closes the project. Line counts come from `tools/phase_buckets.py` (`docs/inventory/phase_lines.txt`). ✅ = gate met; ◐ = partly done, with the rest listed in the log.
+Phase 14 is optional (see §9) and Phase 15 closes the project. Line counts come from `tools/phase_buckets.py` (`docs/inventory/phase_lines.txt`). ✅ = gate met; ◐ = partly done, with the state per stage in [docs/completion-plan.md](docs/completion-plan.md) §2.
 
 ## 6. Phase 1 (executed 7 December 2026)
 
@@ -134,25 +140,25 @@ Phase 14 is optional (see §9) and Phase 15 closes the project. Line counts come
 - All tests pass for int32 and int64 at 10× scale: about 308 million cases per width.
 - All 13 killing mutants are caught, and the 2 equivalent mutants pass.
 
-Details are in LOG.md.
+Details are in [docs/logs/phase1.md](docs/logs/phase1.md).
 
 ## 6a. Phases 2–6 (executed 7 December 2026)
 
-Details, findings and sign-off are in LOG-phases-2-4.md (Phases 2–4), LOG-phase5.md (Phase 5) and LOG-phase6.md (Phase 6).
+Details, findings and sign-off are in [docs/logs/phases2-4.md](docs/logs/phases2-4.md) (Phases 2–4), [docs/logs/phase5.md](docs/logs/phase5.md) (Phase 5) and [docs/logs/phase6.md](docs/logs/phase6.md) (Phase 6).
 
 - **Phase 2 ✅.** Every container and sort, gated in both widths at 10× scale (about 24.6 million steps per width); 16 mutants killed, 1 equivalent.
 - **Phase 3 ✅.** Options (167 records, generated from the reference), logging, status and the HighsIO strings are gated, and so are the `HighsSparseMatrix` format layer and the data parts of `HighsLp`, `HighsHessian`, `HighsModel`, `HStruct` and `HighsUtils` that the readers use. The rest moved to Phase 5, where it is ported and gated: `HighsInfo`, `HVector`, the matrix and Hessian utilities, and the algorithmic methods of `HighsLp`, `HighsSparseMatrix`, `HighsHessian` and `HighsModel`.
 - **Phase 4 ✅.** Everything is gated against four reference variants (int32, int64, and both with `ZLIB=ON`): both MPS readers (fixed format inside its domain, H21), the MPS writer, the LP reader and writer, the `Filereader` dispatch, `HighsMatrixPic`, and compressed input through zstr (inflation by FFI to the system zlib). Coverage: every instance, fuzzed MPS and LP files, deterministic edge files, and byte-identical writes. All 36 Phase 4 mutants are killed and its 2 equivalent mutants survive; the documented gap from Phase 3 (G1) is closed by the Phase 5 LP gate. The H23 crash report is drafted in `docs/upstream/`.
-- **Phase 5 ✅ (7 December 2026).** Details are in LOG-phase5.md.
+- **Phase 5 ✅ (7 December 2026).** Details are in [docs/logs/phase5.md](docs/logs/phase5.md).
   - Ported: the data model; `HighsLpUtils`; `HighsSolution`, `HighsSolutionDebug` and `HighsDebug`; `HighsModelUtils`; `HighsRanging`.
   - Moved: the functions that take a solver object go to Phases 7 and 10.
   - Verification: every gate is identical at 10× in both widths, and the LP, stream and solution gates also at 50×. Of 143 mutants (P5-M1 to P5-M147, four ids unused), 139 are killed and 4 are equivalent.
   - Upstream: the gates found three bugs, all drafted for upstream in `docs/upstream/`: a crash (H37) and a hang (H35) in HiGHS's solution-file reader, and a crash or garbage names in `passModel` with a rowwise matrix (H38).
-- **Phase 6 ✅ (7 December 2026).** Details are in LOG-phase6.md.
+- **Phase 6 ✅ (7 December 2026).** Details are in [docs/logs/phase6.md](docs/logs/phase6.md).
   - Ported: `HFactor` with all its files (build, kernel, solves, the four update methods, refactorisation, extension, reports, debug); `HSimplexNla` with its debug, freeze and product-form files; `SimplexBasis`.
   - Verification: program gates on the factor and on `HSimplexNla` compare every member after every operation, plus final-state gates on the 104 instance models and fixed edge cases. All are identical at 10× in both widths (about 8 GiB of dumps per width), and the two operation-program gates also at 50×. All 122 mutants (P6-M1 to P6-M122) are killed.
   - Found: no new upstream bugs, but several preconditions that HiGHS only asserts (H40, H41, H43), members without initialisers (H42) and text that depends on memory (H39). The gate also found a Phase 5 port bug in `HVector::pack`, which is fixed.
-- **Phase 7 ✅ (7 and 8 December 2026).** Details are in LOG-phase7.md. All of `highs/simplex` is ported and identical to the reference in both widths; of 426 mutants, 407 are killed, 13 are equivalent and 6 are not reached. Six stages:
+- **Phase 7 ✅ (7 and 8 December 2026).** Details are in [docs/logs/phase7.md](docs/logs/phase7.md). All of `highs/simplex` is ported and identical to the reference in both widths; of 426 mutants, 407 are killed, 13 are equivalent and 6 are not reached. Six stages:
   - 7a ✅: the foundations (constants, structs, timer clocks, `HighsSimplexAnalysis`, `HSimplex`, `HSimplexReport`). Identical at 10× in both widths; 40/40 mutants killed.
   - 7b ✅: `HEkk` (all of `HEkk.cpp` except the solver calls), `HEkkControl`, `HEkkInterface` and `HighsCallback`. Identical in both widths at 10× (the program gate also at 50×); of 115 mutants, 111 are killed and 4 are equivalent. Found two port bugs (debug-report arguments) and the preconditions recorded as H44.
   - 7c ✅: the debug code (`HEkkDebug`, `HSimplexDebug`). Identical in both widths at 10× and the program gates at 50×, now at debug levels 0–3; 59/59 mutants killed, and all 210 killable Phase 7 mutants in the full rerun. Found H45 (`int` arguments for `%ld`, extended per call site) and H46 (`reportVector` over-read), both in debug-only code (draft in `docs/upstream/`), and further H44 preconditions.
@@ -185,21 +191,25 @@ Phase 8 is the LP driver: 35 files, 21.0k lines. The `Highs` class also drives p
 - **Mutants:** 738 for Phase 8: 685 killed, 32 equivalent (each with its argument), 21 unreached (they need a later phase or a state that no call sequence builds). By stage: 8a 89, 8b 154, 8c 150, 8d 128, 8e 171, 8f 46.
 - **Found on the way:** eight port bugs (six in Phases 3 to 5, the cloned "moved" LP, the command-line exit code after a note) and the upstream hazards H50 to H72, nine of them with a reproducer through the public interface.
 - **The crate `highs-cli`** builds the `highs` program for LPs with `presolve = off` and `threads = 1`.
-- Details and the sign-off are in LOG-phase8.md.
+- Details and the sign-off are in [docs/logs/phase8.md](docs/logs/phase8.md).
 
 ## 7. Repository layout
 
 ```
 highs-rust/
-  PLAN.md  LOG.md  LICENSE  README.md  upstream.lock
-  upstream/HiGHS/            pinned upstream clone (the original)
+  README.md  PLAN.md  CHANGELOG.md  LICENSE  upstream.lock
+  upstream/HiGHS/            pinned upstream clone (the original; git-ignored)
   reference/                 C++ reference builds (generated, git-ignored)
-  crates/highs-rust/         the port; src/ mirrors highs/ (util/, lp_data/, model/, io/, simplex/, ...)
+  crates/highs-rust/         the port; src/ mirrors highs/ (util/, io/, lp_data/, simplex/, presolve/, ipm/, mip/, ...)
     src/cxx/                 C/C++ runtime semantics (math, casts, printf, C parsing, heap and partition)
     src/ext/                 ports of extern/ code (pdqsort)
+    src/embed.rs             guarded calls for embedding (port-only)
+    examples/                solve_lp.rs
+  crates/highs-cli/          the highs program (app/RunHighs.cpp)
   crates/highs-oracle/       shims (C++), FFI, generators, differential tests per phase
   tools/                     build_reference.sh, gate.sh, mutants.py, inventory scripts
-  docs/inventory/            include graph, dependency levels, lines per phase
+  docs/                      completion plan, embedding guide, logs/, checkpoints/, performance/, upstream/, inventory/
+  .github/workflows/ci.yml   library, CLI and docs; the gate at 1x in both widths (10x nightly)
 ```
 
 ## 8. Hazard register
@@ -231,6 +241,7 @@ These are behaviours of the original that a straightforward port would get wrong
 | H21 | The fixed-format MPS reader reads from a 128-byte line buffer that is never cleared and starts uninitialised (data lines of padded length 40–48 read stale bytes), scans for `MARKER` from the index given by a character value, and loops forever on a long line starting with NUL | `HMPSIO.cpp` `load_mpsLine` | Port starts from a zeroed buffer; the gate checks only files where no stale byte is read (`fixed_in_domain`): no NUL, DEL or non-ASCII byte, padded data lines ≤ 39 or ≥ 49 characters, `'MARKER` lines with their closing quote. 76 of 93 instances qualify (Phase 4) |
 | H22 | `assert`s that input can violate are no-ops in the reference (`NDEBUG`) | `HMpsFF` (5 sites), `writeModelAsMps`, likely elsewhere | R10: kept as comments, not checked (Phase 4) |
 | H23 | Four `readMps` messages pass the `std::array` line buffer itself to `%s`, so the reference prints whatever pointer is in the next argument register or **crashes** (seen in gdb: `strlen` in `highsLogUser`); the RHS variant is logged at Info level | `HMPSIO.cpp` `readMps` | Port prints the line; the gate reads such files with output off on both sides (model and status still compared). Report upstream (Phase 4) |
+| H24 | `writeMps`'s `noCostZeroColumn` reads `q_value[q_start[c]]` one past the end for a trailing zero-cost, empty column without Hessian entries | `HMPSIO.cpp` `writeMps` | Port reads 0; the gate skips such models (Phase 4) |
 | H25 | `FilereaderLp::linelength` has no initialiser; HiGHS value-initialises its writers (`new FilereaderLp()`), a stack-allocated one would start from an indeterminate value | `FilereaderLp` | Port starts from 0 (Phase 4) |
 | H26 | With zlib, the fixed-format MPS reader hangs on corrupt compressed input: `zstr::ifstream::open` drops the exception mask, and `load_mpsLine` keeps clearing the bad stream (confirmed: still running after 15 s) | `HMPSIO.cpp` with `zstr` | Port panics there; corrupt compressed input is outside the fixed-format reader's domain (Phase 4) |
 | H27 | `HighsScatterData` has no initialisers; `printScatterData` prints the regression coefficients before any regression has set them | `HighsUtils` | Gates value-initialise; the port's fields start at zero (Phase 5) |
@@ -279,7 +290,6 @@ These are behaviours of the original that a straightforward port would get wrong
 | H70 | `getBasicVariables` with an alien basis: `formSimplexLpBasisAndFactor` returns OK without an invert, and the cleared `basicIndex_` is read past its size (stale values, status OK) | `HighsInterface.cpp:1465` | `cxx::ub` note; draft upstream report (Phase 8e) |
 | H71 | `getIterate` after the model changed its dimensions restores a basis and invert of the old size: later reads run past them | `Highs.cpp:3264`, `HEkk::getIterate` | `cxx::ub` note; draft upstream report (Phase 8e) |
 | H72 | IIS: the elasticity filter can return IIS rows without row bounds (a compiled-out assert), and `HighsIis::setLp` reads `row_bound_[0]` of an empty vector; for a row-wise matrix `setLp` pushes the starts per column, and `lpDataOk` reads past them | `HighsIis.cpp:463`, `:498`, `HighsInterface.cpp:2735` | `cxx::ub` notes; draft upstream report (Phase 8e) |
-| H24 | `writeMps`'s `noCostZeroColumn` reads `q_value[q_start[c]]` one past the end for a trailing zero-cost, empty column without Hessian entries | `HMPSIO.cpp` `writeMps` | Port reads 0; the gate skips such models (Phase 4) |
 
 ## 9. Risks and open decisions
 
@@ -296,7 +306,7 @@ These are behaviours of the original that a straightforward port would get wrong
 
 **Decisions for Dietmar.**
 
-1. **Crate name.** `highs` is taken on crates.io (bindings by rust-or). The port uses `highs-rust` for now.
+1. **Crate name.** `highs` is taken on crates.io (bindings by rust-or). The port uses `highs-rust`. Release 0.1.0 is a git tag; publication on crates.io waits (docs/completion-plan.md §8).
 2. **Scope.** Is HiPO (Phase 14, 27k lines with METIS/AMD/BLAS) in scope, or should the IPM work stop at IPX? GPU PDLP is out of scope as planned.
 3. **Other platforms.** Should equivalence on aarch64 and macOS (libc++) become a goal after Phase 15?
 4. ~~**LP-IP-craft.**~~ Decided 7 December 2026: yes. See §10.

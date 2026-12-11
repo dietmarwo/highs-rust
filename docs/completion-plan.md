@@ -1,19 +1,24 @@
-# highs-rust: updated plan to complete the port
+# highs-rust: plan to complete the port
 
-Date: 9 December 2026
-Replaces the order of [PLAN.md](../PLAN.md) §5 ("After Phase 8, four tracks can run in parallel") and its status parts. The rules of PLAN.md (what "exact" means, the oracle, the translation rules, how a layer is verified, the hazard register) are unchanged.
-Repository: https://github.com/dietmarwo/highs-rust, `main` at `83caba0`. Pin: HiGHS v1.16.1 (`ae2dc9ee98`).
-Companions: [docs/implementation-context.md](implementation-context.md), [docs/lp-ip-craft-plan.md](lp-ip-craft-plan.md).
+Written 9 December 2026; status updated 11 December 2026 for release 0.1.0.
+This plan replaces the order and the status parts of [PLAN.md](../PLAN.md) §5 ("After Phase 8, four tracks can run in parallel"). The rules of PLAN.md are unchanged: what "exact" means, the oracle, the translation rules, how a layer is verified, and the hazard register.
+Pin: HiGHS v1.16.1 (`ae2dc9ee98`).
+Companions: [implementation-context.md](implementation-context.md) (the embedding guide) and [lp-ip-craft-plan.md](lp-ip-craft-plan.md) (LP-IP-craft's plan for the port).
 
 ## 1. Summary
 
-- **Done:** Phases 1 to 8, about 85,000 of 222,000 C++ lines (38 %). The port solves LPs with the simplex solver through the `Highs` class and the `highs` program, without presolve, on one thread.
-- **Left:** 137,000 lines in seven phases. The part LP-IP-craft needs for general MIP is Phases 9, 10 and 11: **75,200 lines**.
+- **Done:** Phases 1 to 8 (about 85,000 of 222,000 C++ lines), plus stages 9a (LP presolve) and 10a (BasicLU). The port solves LPs with the simplex solver and the default presolve options, through the `Highs` class and the `highs` program, on one thread.
+- **In progress:**
+  - 9b: MIP presolve. Most passes run; the presolved model matches HiGHS on 65 of 71 frozen MIPLIB inputs.
+  - 10b: IPX, for the analytic centre only.
+  - 11a: the MIP data structures, partly ported.
+  - 11b: a serial MIP backend behind the port-only option `rust_serial_mip`. It does not yet replay HiGHS's search.
+- **Left:** the rest of Phases 9 to 11, which LP-IP-craft needs for general MIP; then 10c, 9c, 12, 13 and 15, and 14 if wanted.
 - **Three changes against the plan of 7 December:**
   1. **Order.** The MIP root computes an analytic centre with IPX, so Phase 10 (without crossover) is a predecessor of Phase 11 and not a parallel track. And the MIP part of presolve needs the MIP's domain, clique table and implications, so Phases 9 and 11 interleave.
-  2. **Speed is measured now.** A first probe on twelve Netlib LPs gives a median slowdown of 1.10 against C++ for the dual simplex and 1.11 for the primal (sum of times 1.08 and 1.18). The plan no longer has to assume "slow until Phase 15".
+  2. **Speed is measured.** A first probe on twelve Netlib LPs gave a median slowdown of 1.10 against C++ for the dual simplex and 1.11 for the primal. After the first kernel campaign the medians are 1.034 and 1.083 (section 6, X4). The plan no longer has to assume "slow until Phase 15".
   3. **The method has four additions** from Phase 8 (section 3).
-- **Recommended order:** 9a (LP presolve) → 10a/10b (basiclu, IPX without crossover) → 11a (MIP data structures) → 9b (MIP presolve) → 11b to 11e (MIP) → 10c (crossover) → 12, 13 → 15 → 14 if wanted. The library and CI work of section 6 runs alongside from the start.
+- **Order followed since 9 December:** 9a (LP presolve) → 10a/10b (BasicLU, IPX without crossover) → 11a (MIP data structures) → 9b (MIP presolve) → 11b to 11e (MIP) → 10c (crossover) → 12, 13 → 15 → 14 if wanted. The library and CI work of section 6 runs alongside.
 
 ## 2. Status
 
@@ -27,105 +32,82 @@ Companions: [docs/implementation-context.md](implementation-context.md), [docs/l
 | 6 | Basis factorisation | 5.7k | ✅ |
 | 7 | Simplex (dual with SIP and PAMI, primal) | 20.2k | ✅ |
 | 8 | LP driver: `Highs` class, model changes, analysis API, IIS, CLI | 21.0k | ✅ (9 December) |
-| 9 | Presolve, postsolve, ICrash | 18.0k | 9a done; 9b prefix (10 December) |
-| 10 | IPX, basiclu, crossover | 23.0k | 10a done (10 December) |
-| 11 | MIP, symmetry | 34.2k | 11a started (10 December) |
+| 9 | Presolve, postsolve, ICrash | 18.0k | ◐ 9a ✅; 9b most passes (11 December); 9c open |
+| 10 | IPX, BasicLU, crossover | 23.0k | ◐ 10a ✅ (10 December); 10b analytic centre (11 December); 10c open |
+| 11 | MIP, symmetry | 34.2k | ◐ 11a partly; 11b serial backend, opt-in (11 December) |
 | 12 | QP (QUASS) | 5.1k | open |
 | 13 | PDLP on CPU | 13.2k | open |
 | 14 | HiPO with AMD, METIS, RCM, QDLDL, BLAS routines | 27.3k | optional, undecided |
 | 15 | Threads, C API, Python bindings, CLI11 | 16.2k | open |
 
-What exists in Rust: 109 files and 71,700 lines in the library, 1,000 in the CLI, about 47,000 in the gate (tests and C++ shims), 1,509 mutants.
+What exists in Rust at 0.1.0:
 
-**Open items carried over from Phase 8** (none blocks Phase 9):
+- the library: 210 files, about 109,000 lines;
+- the CLI: about 1,000 lines;
+- the gate: about 45,000 lines of tests and 14,600 lines of C++ shims;
+- the mutation check: 1,568 mutants.
 
-- A rerun of all mutants on the final tree (about 15 hours on two cores). Each stage's mutants ran in the tree of their stage.
-- 21 unreached Phase 8 mutants wait for later phases (presolve, IPX, MIP, a callback type). Each names what it needs; they are rerun when that phase lands.
-- Upstream drafts H23 to H72 are written and not filed.
-- No CI yet.
+**Open items carried over from Phase 8:**
 
-**MIP checkpoint (10 December 2026).** BasicLU and IPX's BasicLU
-wrapper and sparse-matrix routines (10a), parts of the 11a data
-structures and a first MIP presolve prefix (9b) are merged; see
-`docs/checkpoints/mip-basiclu-2026-12-10.md`. Two points from the
-review:
+- A rerun of all mutants on the final tree (X5). Each stage's mutants ran in the tree of their stage.
+- Unreached Phase 8 mutants wait for later phases (presolve, IPX, MIP, a callback type). Each names what it needs, and is rerun when that phase lands.
+- The upstream drafts H23 to H72 are written and not filed (X6).
 
-- The MIP presolve prefix extends the 9a structure, so the R1 decision
-  above covers it too. The cold MIP route (a MIP the prefix reduces to
-  empty) is not a port of `HighsMipSolver::run` and `cleanupSolve`: it
-  rebuilds their results. It is admitted only with output off and no
-  improving-solution file; with output on it reports "not ported",
-  because the MIP report and the solving report are not ported.
-- With presolve off, `HPresolve` still runs `scaleMIP`. The port checks
-  whether that would transform a column and otherwise publishes the
-  incumbent, as the reference does; when it would, the port reports
-  "not ported".
-- Gate gaps found by mutants: no 10a or 11a input reaches the IPX
-  refactor decision's update-cost threshold (`update_cost() > 1.0`), the
-  clique table's single-literal fixing, the implications' variable bound
-  at the column's upper bound, or the `HighsHashTree` merge threshold.
-  The first three match the C++ on reading. The `HighsHashTree` port
-  keeps the leaf size classes as a capacity on one leaf type (an enum
-  in place of tagged pointers), so its merge rule is written differently
-  from the C++; it needs its own iteration-order gate in 9b.
+### Checkpoints after Phase 8
 
-**Serial MIP checkpoint (11 December 2026).** The quiet, single-threaded
-MIP entry point can run presolve, root and tree through the regular solver
-API when the port-only option `rust_serial_mip` is on (see the review note
-below). The opt-in LP-IP-craft adapter checks lifted solutions on the original
-model with the requested tolerances. It accepts checked MIP starts, reports
-the numerical best bound, and shares time and cancellation with nested
-solves.
+Phases 9 to 11 have been delivered as checkpoints, each reviewed before merging. The checkpoint logs and their evidence hashes are under [checkpoints/](checkpoints/).
 
-The presolved MPS matches the pinned reference on 65 of the 71 frozen MIP
-inputs. The supportcase4 reduced model has 1,112 columns. The acc-tight5
-reduction-cap replay matches through cap 736. The next probing round produces
-different clique extensions. Objective reformulation for Fourier–Motzkin,
-its dual and basis recovery, and nondefault probing lifting are open.
+**10 December 2026: BasicLU and the MIP presolve prefix** ([checkpoints/mip-basiclu-2026-12-10.md](checkpoints/mip-basiclu-2026-12-10.md)). This checkpoint merged:
 
-Both integer widths pass the admitted weighted IPX crash-basis and centring
-replays. The serial root schedules the centre, snapshots the branching
-point, and runs implication, clique, tableau, path, mod-k and scheduling
-separation. The search reuses the simplex basis, propagates global cut rows,
-learns watched conflicts, and constructs tableau cuts from global bounds at
-queued subroots. An improved incumbent can activate saved root reduced-cost
-bounds across the frontier. Restricted RENS and RINS, a bounded root restart,
-and certified binary twin ordering run with the broader profile. The
-remaining exact trace differences include the general symmetry engine,
-restart state transfer, conflict reasons and recursive search behavior.
+- BasicLU, with IPX's BasicLU wrapper and sparse-matrix routines (10a);
+- parts of the 11a data structures;
+- a first MIP presolve prefix (9b).
 
-The complete controlled MIPLIB 2017 run has 38 repeat-stable verified Rust
-proofs versus 41 in pinned HiGHS. Its capped shifted time ratio is 1.131.
-On MIPLIB 3 both have seven proofs and the ratio is 0.856. The controlled run
-returned no Rust incumbent rejected by the frozen checker. The broader
-profile and exact serial root and tree still require qualification.
+Points from the review:
 
-**Review of the serial MIP checkpoint (11 December 2026).** Merged with
-the integer-domain branching fallback; the probing-credit follow-up is
-filed in `docs/checkpoints/serial-mip-2026-12-11/` and not applied, since
-it regresses `decomp2` end to end. Review changes:
+- The MIP presolve prefix extends the 9a structure, so the R1 decision of section 4 covers it too.
+- The cold MIP route (a MIP the prefix reduces to empty) is not a port of `HighsMipSolver::run` and `cleanupSolve`; it rebuilds their results. It is admitted only with output off and no improving-solution file. With output on it reports "not ported", because the MIP report and the solving report are not ported.
+- With presolve off, `HPresolve` still runs `scaleMIP`. The port checks whether that would transform a column. If not, it publishes the incumbent, as the reference does; if so, it reports "not ported".
+- Gate gaps found by mutants: no 10a or 11a input reaches these four sites:
+  - the IPX refactor decision's update-cost threshold (`update_cost() > 1.0`);
+  - the clique table's single-literal fixing;
+  - the implications' variable bound at the column's upper bound;
+  - the `HighsHashTree` merge threshold.
 
-- The serial search and the root and tree closures do not replay the
-  reference: on `check/instances` the closures returned different
-  solutions on four models and an error on one, with default options. They
-  now need `rust_serial_mip`; without it a MIP that needs a search reports
-  "not ported", as before the checkpoint. Options alone (`mip_rel_gap = 0`
-  and so on) no longer select the backend.
-- MIP presolve reports progress as the main loop of `HPresolve::presolve`
-  does, and logs the dominated-columns summary. Its probing, enumeration
-  and coefficient-strengthening summaries are not ported, so with
-  developer logging on the public MIP presolve reports "not ported"
-  (unless `rust_serial_mip` is on).
-- Known divergences of the written presolved model: `3768` (two finite
-  implied upper bounds kept) and `issue-3634` (row `r24` scaled
-  differently, one column more removed) in `check/instances`, and the six
-  frozen MIPLIB inputs of the checkpoint log (`acc-tight5`, `decomp2`,
-  `neos-932721`, `physiciansched6-2`, `piperout-08`, `hanoi5` in entry
-  order). The dominated-columns work count differs on three inputs.
-- The admission test checks the opt-in in both directions (a MIP the root
-  closures prove, and a MIP reduced to empty with a start solution). Five
-  stale patterns in `tools/mutants.py` were repaired; the new mutants
-  `P9-M44` and `P11-M03` to `P11-M05` are killed.
+  The first three match the C++ on reading. The `HighsHashTree` port keeps the leaf size classes as a capacity on one leaf type (an enum in place of tagged pointers), so its merge rule is written differently from the C++. It needs its own iteration-order gate in 9b.
+
+**11 December 2026: the serial MIP backend** ([checkpoints/serial-mip-2026-12-11/](checkpoints/serial-mip-2026-12-11/)).
+
+- **Scope.** The quiet, single-threaded MIP entry point runs presolve, root and tree through the regular solver API, when `rust_serial_mip` is on. The opt-in LP-IP-craft adapter does three things:
+  - it checks lifted solutions on the original model with the requested tolerances;
+  - it accepts checked MIP starts and reports the numerical best bound;
+  - it shares time and cancellation with nested solves.
+- **MIP presolve.** The presolved MPS matches the pinned reference on 65 of the 71 frozen MIP inputs. The supportcase4 reduced model has 1,112 columns. The acc-tight5 reduction-cap replay matches through cap 736; the next probing round produces different clique extensions. Still open: objective reformulation for Fourier–Motzkin, its dual and basis recovery, and nondefault probing lifting.
+- **IPX.** Both integer widths pass the admitted weighted IPX crash-basis and centring replays.
+- **Root.** The serial root schedules the centre and snapshots the branching point. It runs implication, clique, tableau, path, mod-k and scheduling separation.
+- **Search.**
+  - It reuses the simplex basis, propagates global cut rows and learns watched conflicts.
+  - It constructs tableau cuts from global bounds at queued subroots.
+  - An improved incumbent can activate saved root reduced-cost bounds across the frontier.
+  - Restricted RENS and RINS, a bounded root restart and certified binary twin ordering run with the broader profile.
+- **Remaining trace differences:** the general symmetry engine, restart state transfer, conflict reasons and recursive search behaviour.
+- **Results reported by the checkpoint.**
+  - Controlled serial settings, MIPLIB 2017: 38 repeat-stable verified Rust proofs of 59, against 41 for pinned HiGHS, at a capped shifted time ratio of 1.131. On MIPLIB 3 both have seven of seven, at 0.856. No Rust incumbent was rejected by the frozen checker.
+  - Strict settings, fresh run (continuation log): 37 of 59 against 50 on MIPLIB 2017, at 1.221; six of seven against seven on MIPLIB 3, at 0.985.
+
+  The broader profile and an exact serial root and tree still require qualification.
+
+**11 December 2026: review of the serial MIP checkpoint.** The checkpoint was merged with the integer-domain branching fallback. The probing-credit follow-up is filed in the checkpoint folder and not applied, because it regresses `decomp2` end to end. Review changes:
+
+- **Opt-in.** The serial search and the root and tree closures do not replay the reference. On `check/instances` the closures returned different solutions on four models and an error on one, with default options. They now need `rust_serial_mip`. Without it, a MIP that needs a search reports "not ported", as before the checkpoint. Options alone (`mip_rel_gap = 0` and so on) no longer select the backend.
+- **MIP presolve log.** MIP presolve reports progress as the main loop of `HPresolve::presolve` does, and logs the dominated-columns summary. Its probing, enumeration and coefficient-strengthening summaries are not ported. So with developer logging on, the public MIP presolve reports "not ported", unless `rust_serial_mip` is on.
+- **Known divergences of the written presolved model:**
+  - `3768` in `check/instances`: two finite implied upper bounds are kept.
+  - `issue-3634` in `check/instances`: row `r24` is scaled differently, and one more column is removed.
+  - Six frozen MIPLIB inputs of the checkpoint log: `acc-tight5`, `decomp2`, `neos-932721`, `physiciansched6-2`, `piperout-08`, and `hanoi5` (entry order only).
+
+  The dominated-columns work count also differs on three inputs.
+- **Tests and mutants.** The admission test checks the opt-in in both directions: a MIP the root closures prove, and a MIP reduced to empty with a start solution. Five stale patterns in `tools/mutants.py` were repaired. The new mutants `P9-M44` and `P11-M03` to `P11-M05` are killed.
 
 ## 3. Method: what stays and what is added
 
@@ -265,16 +247,16 @@ Open decision from 7 December: in scope or not. Nothing in LP-IP-craft's route n
 - **What can run side by side:** 9a, 10a and 11a share no code. With one main session and several agents, two of them at a time is realistic (the limit so far was the two-core machine and the agents' usage limit, not the work).
 - **First deliverable to LP-IP-craft:** 9a (LP presolve). It is useful on its own and unlocks the Phase 8 gates with presolve on.
 
-| Step | Stages | C++ lines | Delivers |
-|---|---|---:|---|
-| S1 | 9a | 9k | LP presolve and postsolve; default options work for LPs |
-| S2 | 10a, 10b | 19k | IPX without crossover; `solver = ipm` with `run_crossover = off` |
-| S3 | 11a, 9b | 19k | MIP data structures; MIP presolve |
-| S4 | 11b, 11c | 14k | The MIP root |
-| S5 | 11d, 11e | 8k | The MIP solver end to end |
-| S6 | 10c, 9c | 5k | Crossover, ICrash |
-| S7 | 12, 13 | 18k | QP, PDLP |
-| S8 | 15 | 16k | Threads, C API, full CLI |
+| Step | Stages | C++ lines | Delivers | State at 0.1.0 |
+|---|---|---:|---|---|
+| S1 | 9a | 9k | LP presolve and postsolve; default options work for LPs | ✅ |
+| S2 | 10a, 10b | 19k | IPX without crossover; `solver = ipm` with `run_crossover = off` | 10a ✅; 10b for the analytic centre only |
+| S3 | 11a, 9b | 19k | MIP data structures; MIP presolve | In progress |
+| S4 | 11b, 11c | 14k | The MIP root | Serial backend behind `rust_serial_mip`, not yet exact |
+| S5 | 11d, 11e | 8k | The MIP solver end to end | As S4 |
+| S6 | 10c, 9c | 5k | Crossover, ICrash | Open |
+| S7 | 12, 13 | 18k | QP, PDLP | Open |
+| S8 | 15 | 16k | Threads, C API, full CLI | Open |
 
 **Pace so far, for orientation only:** Phase 8 (21k lines, six stages, six mutation checks) took one long session day including three usage-limit stops. The remaining critical path (S1 to S5, 69k lines) is a little more than three times that in lines, and harder per line: presolve and the MIP have more order effects than the driver had. I would not plan on better than the Phase 8 pace.
 
@@ -286,17 +268,21 @@ Open decision from 7 December: in scope or not. Nothing in LP-IP-craft's route n
 | X2 | **A `portable` feature.** The clock through `std::time`; number formatting and parsing without linking C symbols by name. | LP-IP-craft's CI builds on macOS and Windows; the port links `clock_gettime` and `snprintf` by name, which Windows does not have. | The library builds and its unit tests pass on the three platforms with `--features portable`. Exactness is claimed for the default build on x86-64 Linux only. |
 | X3 | **Embedding helper.** A small port-only module (for example `highs_rust::embed`) with `guarded(|| ...) -> Result<T, Outside>` that wraps `ub::capture` and `catch_unwind` and classifies the three exits (later phase, undefined in the original, does not end). | Every consumer needs it; the CLI has its own copy today. | The CLI and the LP-IP-craft adapter both use it. |
 | X4 | **Speed probe P1, properly.** The protocol of the LP-IP-craft plan: Netlib and the root LPs of the panel, pinned CPU, split into factor, price and ratio test. Then optimisation under the gate where it pays: bounds checks in `HFactor` and the pricing loops first. | The first probe (median 1.10, sum 1.08 dual and 1.18 primal) is close to what LP-IP-craft's time gate allows (about 1.13). The primal simplex and two dual cases (`stair`, `standata`) are above it. | Median and sum at most 1.10 for both simplex variants, with the gate still green after every change. |
-| X5 | **Full mutant rerun** on the final tree, as a nightly or weekend job. | Not done at the Phase 8 sign-off. | All 1,509 give the expected outcome in one run. |
+| X5 | **Full mutant rerun** on the final tree, as a nightly or weekend job. | Not done at the Phase 8 sign-off. | All mutants (1,568 at 0.1.0) give the expected outcome in one run. |
 | X6 | **Upstream reports.** Decide which of H23 to H72 to file. The ones with a public reproducer: H52, H53, H57, H61, H65, H67, H68, H69, H48 (NaN). | They are found, verified and drafted; value decays as upstream moves. | Dietmar's decision. |
 | X7 | **Upstream updates.** Stay on v1.16.1 until S5 is done. Then apply the upstream diff per file and rerun the gates. | A moving pin during presolve and MIP would double the work. | — |
-| X8 | **Keep `PLAN.md` current** in the repository (it is the authoritative plan now) and write a `LOG-phase9.md` and so on per phase. | The project docs are copies. | — |
+| X8 | **Keep `PLAN.md` current** in the repository (it is the authoritative plan now), with a work log per phase (`docs/logs/`) or a reviewed checkpoint (`docs/checkpoints/`). | The project docs are copies. | — |
 
-**Status of these items (9 December, evening).**
+**Status of these items (11 December, release 0.1.0).**
 
 - **X1 (CI):** done. `.github/workflows/ci.yml` builds the library and the CLI, and runs the gate at 1× in both widths against a reference built from the pin (10× on the nightly schedule).
 - **X3 (embedding helper):** done. `highs_rust::embed::guarded` classifies a call as not ported, endless, undefined in the original, or an unexpected panic; the `highs` program uses it.
-- **X4 (speed):** first round done. A campaign of 60 kernel trials kept two (a 64-entry re-index scan, and the lower BTRAN loop as a reversed iterator) on top of an earlier change to the upper BTRAN rows ([docs/performance/kernel-campaign-60-log.md](performance/kernel-campaign-60-log.md)). Its three-way panel puts the port at a median of 1.034 times C++ for the dual simplex and 1.083 for the primal. Upper FTRAN is the largest remaining cost.
-- **X5 (full mutant rerun):** still open. The mutants in the functions the campaign changed were rerun; four patterns the change had made stale were repaired and five mutants were added for the new code.
+- **X4 (speed):** first round done. A campaign of 60 kernel trials kept two (a 64-entry re-index scan, and the lower BTRAN loop as a reversed iterator) on top of an earlier change to the upper BTRAN rows ([performance/kernel-campaign-60-log.md](performance/kernel-campaign-60-log.md)). Its three-way panel puts the port at a median of 1.034 times C++ for the dual simplex and 1.083 for the primal. Upper FTRAN is the largest remaining cost.
+- **X5 (full mutant rerun):** still open. Each checkpoint reruns the mutants of the code it changes, after repairing the patterns that went stale.
+- **X2 (`portable`):** open. The library links on Linux only.
+- **X6 (upstream reports):** open; none filed.
+- **X7 (upstream updates):** the pin stays at v1.16.1.
+- **X8 (docs):** the Phase 1–8 logs are in `docs/logs/`, and Phases 9–11 are recorded as checkpoints.
 
 ## 7. Risks
 
@@ -311,15 +297,18 @@ Open decision from 7 December: in scope or not. Nothing in LP-IP-craft's route n
 
 ## 8. Decisions for Dietmar
 
-1. **Order:** the critical path of section 5 (presolve, IPX without crossover, MIP) before QP, PDLP and Phase 15. My recommendation: yes.
+1. **Order:** the critical path of section 5 (presolve, IPX without crossover, MIP) before QP, PDLP and Phase 15. Followed since 9 December.
 2. **HiPO (Phase 14):** in scope or not. My recommendation: not until Phase 15 is done; nothing needs it.
 3. **`portable` feature (X2)** and what it may cost: a second, non-exact code path for the clock and number formatting. My recommendation: yes, because LP-IP-craft's three-platform CI needs it.
-4. **CI (X1):** the reference build takes several minutes per width; cached by the pin it is cheap. My recommendation: set it up before Phase 9 starts.
+4. **CI (X1):** done on 9 December, before Phase 9.
 5. **Upstream reports (X6):** which to file, and when.
-6. **Crate name and publication:** `highs` is taken on crates.io. Stay with a git dependency by revision until at least S5.
+6. **Crate name and publication:** `highs` is taken on crates.io. Release 0.1.0 is a git tag (`v0.1.0`); consumers depend on the tag or a revision. Publishing on crates.io waits until at least S5.
 
-## 9. Brief for the next session
+## 9. Next steps after 0.1.0
 
-1. Decide section 8, items 1, 3 and 4.
-2. X1 (CI) and X3 (embedding helper): small, and both remove risk for everything after.
-3. Stage 9a. First step: from `tools/include_graph.py` and the call graph, fix the list of `HPresolve` functions that run with `mipsolver == nullptr`, the order of LP matrix visits and hash-table entries, and every clock read. Then the brief, the port, the gate (reduction trace, reduced LP, postsolve), 10×, 50×, the mutation check, and the Phase 8 gates with presolve on.
+1. **MIP presolve developer summaries.** Port the probing, enumeration and coefficient-strengthening summaries, so that developer logging can be admitted without `rust_serial_mip`.
+2. **Presolve divergences on `check/instances`.** Trace `3768` and `issue-3634`; they are small and fast to iterate on.
+3. **Probing credit.** Resolve the `decomp2` regression, then reconsider the deferred patch in `checkpoints/serial-mip-2026-12-11/`.
+4. **Replay the reference's search.** Start with the four `check/instances` models whose closures differ and with `issue-2204`. As parts match, the opt-in can shrink.
+5. **The checkpoint's own open gates:** the MIP presolve canonical differences, IPX publication, root and tree on `drayage-25-23`, and end-to-end MIPLIB.
+6. **Alongside:** the full mutant rerun (X5) and the `portable` feature (X2).

@@ -1,6 +1,6 @@
 # highs-rust: work log for Phase 5
 
-Started 7 December 2026, 11:32 (UTC−3) · Upstream HiGHS v1.16.1 (`ae2dc9ee98`) · Previous log: LOG-phases-2-4.md
+Started 7 December 2026, 11:32 (UTC−3) · Upstream HiGHS v1.16.1 (`ae2dc9ee98`) · Previous log: [phases2-4.md](phases2-4.md)
 
 Dietmar asked to continue with Phase 5: the LP and model utilities, plus the rest of the Phase 3 data model, which moved here.
 

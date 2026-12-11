@@ -1,6 +1,6 @@
-# highs-rust: work log
+# highs-rust: work log for Phase 1
 
-## Phase 1: ground truth and scalar kernels
+## Ground truth and scalar kernels
 
 7 December 2026, 07:42–08:20 (UTC−3) · Result: **gate passed**
 

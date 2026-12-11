@@ -1,6 +1,6 @@
 # highs-rust: work log for Phase 6
 
-7 December 2026 · Upstream HiGHS v1.16.1 (`ae2dc9ee98`) · Previous log: LOG-phase5.md
+7 December 2026 · Upstream HiGHS v1.16.1 (`ae2dc9ee98`) · Previous log: [phase5.md](phase5.md)
 
 After the Phase 5 sign-off, Dietmar chose to start Phase 6: the basis factorisation, `HFactor` and `HSimplexNla`, gated against the reference library.
 

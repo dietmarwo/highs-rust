@@ -4,7 +4,7 @@
 //!
 //! The rest of `HighsUtils` (index collections, value distributions,
 //! residuals, `handleExceptionIsOom`) is ported with the layers that call it
-//! (see `LOG-phases-2-4.md`, "Remaining").
+//! (see `docs/logs/phases2-4.md`, "Remaining").
 
 use crate::cxx::cstdlib::c_strtod;
 use crate::util::highs_int::HighsInt;

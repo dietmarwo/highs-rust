@@ -4,6 +4,7 @@ description = "The `highs` command-line program of the HiGHS port (upstream app/
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 publish = false
 
