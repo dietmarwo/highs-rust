@@ -11,6 +11,7 @@ use crate::lp_data::hconst::{
 use crate::util::hfactor::{FactorMatrix, HFactor, K_BUILD_KERNEL_RETURN_TIMEOUT};
 use crate::util::hfactor_const::{K_DEFAULT_PIVOT_THRESHOLD, K_DEFAULT_PIVOT_TOLERANCE};
 use crate::util::highs_hash::HighsHashHelpers;
+use crate::util::highs_utils::fractionality;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
@@ -101,8 +102,11 @@ impl RowScan<'_> {
         let aggregate = enabled(K_PRESOLVE_RULE_AGGREGATOR);
         let parallel = enabled(K_PRESOLVE_RULE_PARALLEL_ROWS_AND_COLS);
         let mut sparsify =
-            enabled(K_PRESOLVE_RULE_SPARSIFY) && !may_require_basis_postsolve(self.options);
-        let mut dependent = enabled(K_PRESOLVE_RULE_DEPENDENT_EQUATIONS);
+            enabled(K_PRESOLVE_RULE_SPARSIFY) && (self.mip || !may_require_basis_postsolve(self.options));
+        let mut dependent = !self.mip && enabled(K_PRESOLVE_RULE_DEPENDENT_EQUATIONS);
+        let mut fourier_motzkin = self.mip && enabled(K_PRESOLVE_RULE_FOURIER_MOTZKIN);
+        let mut dominance = self.mip;
+        let mut probe_again = self.mip && enabled(K_PRESOLVE_RULE_PROBING);
         let mut parallel_calls = 0;
         loop {
             let (rows, cols) = self.live_size();
@@ -116,15 +120,26 @@ impl RowScan<'_> {
             if result != Visit::Continue || self.reduced_to_empty() {
                 return result;
             }
+            let before = self.live_size();
+            if fourier_motzkin {
+                let result = if self.options.presolve_fm_obj_reformulation {
+                    if self.has_fourier_motzkin_reduction() { Visit::Unsupported } else { Visit::Continue }
+                } else {
+                    self.eliminate_zero_cost_fourier_motzkin(stop)
+                };
+                if result != Visit::Continue || self.reduced_to_empty() {
+                    return result;
+                }
+                fourier_motzkin = false;
+            }
             if aggregate {
-                let before = self.live_size();
                 let result = self.aggregate(stop);
                 if result != Visit::Continue {
                     return result;
                 }
-                if self.size_reduction(before) > 0.05 {
-                    continue;
-                }
+            }
+            if self.size_reduction(before) > 0.05 {
+                continue;
             }
             if sparsify {
                 let before: usize = self.col_sizes.iter().sum();
@@ -160,12 +175,71 @@ impl RowScan<'_> {
                     continue;
                 }
             }
-            // Both fast-loop calls around MIP inequality strengthening
-            // also run for LPs.
-            for _ in 0..2 {
-                let result = self.fast_loop(rules, stop);
+            let result = self.fast_loop(rules, stop);
+            if result != Visit::Continue {
+                return result;
+            }
+            if self.mip {
+                let result = self.strengthen_mip_inequalities(stop);
                 if result != Visit::Continue {
                     return result;
+                }
+            }
+            let result = self.fast_loop(rules, stop);
+            if result != Visit::Continue {
+                return result;
+            }
+            if dominance {
+                dominance = false;
+                let before = self.live_size();
+                let result = self.mip_dominated_columns(false, stop);
+                if result != Visit::Continue {
+                    return result;
+                }
+                // Fast presolve resets the reference's size accounting and
+                // stops with at most 0.01 percent in its last pass.
+                if self.size_reduction(before) > 0.0 {
+                    let result = self.fast_loop(rules, stop);
+                    if result != Visit::Continue {
+                        return result;
+                    }
+                }
+            }
+            if self.mip && !self.reduced_to_empty() {
+                if enabled(K_PRESOLVE_RULE_ENUMERATION) {
+                    let before = self.live_size();
+                    let result = self.mip_probing_pass(stop, false);
+                    if result != Visit::Continue {
+                        return result;
+                    }
+                    if self.size_reduction(before) > 0.05 {
+                        continue;
+                    }
+                }
+                if probe_again {
+                    let before = self.live_size();
+                    for col in 0..self.columns.len() {
+                        if !self.deleted_cols[col] && self.integrality[col] == HighsVarType::Continuous {
+                            let result = self.convert_mip_implied_integer(col);
+                            if result != Visit::Continue {
+                                return result;
+                            }
+                        }
+                    }
+                    let result = self.mip_probing_pass(stop, true);
+                    if result != Visit::Continue {
+                        return result;
+                    }
+                    let size_reduction = self.size_reduction(before);
+                    probe_again = self.probing_work.can_repeat(size_reduction);
+                    sparsify = enabled(K_PRESOLVE_RULE_SPARSIFY);
+                    if size_reduction > 0.05 || probe_again {
+                        continue;
+                    }
+                    let result = self.fast_loop(rules, stop);
+                    if result != Visit::Continue {
+                        return result;
+                    }
                 }
             }
             if dependent {
@@ -177,8 +251,76 @@ impl RowScan<'_> {
                     continue;
                 }
             }
+            if self.mip && self.probing_state.as_ref().is_some_and(|state| state.num_cliques() > 0) {
+                let before = self.live_size();
+                let result = self.mip_dominated_columns(true, stop);
+                if result != Visit::Continue {
+                    return result;
+                }
+                if self.size_reduction(before) > 0.0 {
+                    let result = self.fast_loop(rules, stop);
+                    if result != Visit::Continue {
+                        return result;
+                    }
+                }
+            }
             return Visit::Continue;
         }
+    }
+
+    fn has_fourier_motzkin_reduction(&self) -> bool {
+        let accept = |value: f64| value == 0.0 || (0.001..=1000.0).contains(&value.abs());
+        for col in 0..self.columns.len() {
+            let cost = self.col_cost[col];
+            if self.deleted_cols[col] || self.col_sizes[col] == 0
+                || col as HighsInt == self.input.fme_obj_col_
+                || self.integrality[col] != HighsVarType::Continuous || !accept(cost)
+                || (cost != 0.0 && !self.options.presolve_fm_obj_reformulation)
+            {
+                continue;
+            }
+            let rows: Vec<_> = self.matrix.column(col).map(|pos| self.matrix.entry(pos)).collect();
+            if rows.iter().any(|&(row, _, value)| {
+                self.row_lower[row] == self.row_upper[row] || !accept(value)
+            }) {
+                continue;
+            }
+            if cost != 0.0 {
+                return true;
+            }
+            let mut sides = [
+                i64::from(self.col_upper[col] != INF),
+                i64::from(self.col_lower[col] != -INF),
+            ];
+            let mut nonzeros = sides;
+            let mut overlap = BTreeMap::<usize, [i64; 2]>::new();
+            for (row, _, value) in rows {
+                let positive = (value > 0.0) == (self.row_upper[row] != INF);
+                for (idx, is_upper) in [true, false].into_iter().enumerate() {
+                    if self.ranged(row) || is_upper == positive {
+                        sides[idx] += 1;
+                        nonzeros[idx] += self.row_sizes[row] as i64;
+                        for val in self.matrix.row_preorder(row) {
+                            if val.index as usize != col {
+                                overlap.entry(val.index as usize).or_default()[idx] += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            let [positive, negative] = sides;
+            if positive == 0 || negative == 0 {
+                continue;
+            }
+            let old = nonzeros[0] + nonzeros[1];
+            let new = positive * (nonzeros[1] - negative)
+                + negative * (nonzeros[0] - positive)
+                - overlap.values().map(|counts| counts[0] * counts[1]).sum::<i64>();
+            if old > new || (old == new && positive + negative > positive * negative) {
+                return true;
+            }
+        }
+        false
     }
 
     fn reduced_to_empty(&self) -> bool {
@@ -187,7 +329,7 @@ impl RowScan<'_> {
 
     pub(super) fn live_size(&self) -> (HighsInt, HighsInt) {
         (
-            self.input.num_row_ - self.removed_rows,
+            self.rows.len() as HighsInt - self.removed_rows,
             self.input.num_col_ - self.removed_cols,
         )
     }
@@ -207,6 +349,11 @@ impl RowScan<'_> {
         {
             return;
         }
+        self.shrink_working_matrix();
+    }
+
+    pub(super) fn shrink_working_matrix(&mut self) {
+        let (rows, cols) = self.live_size();
         self.row_extent = rows;
         self.col_extent = cols;
         for (index, deleted) in [
@@ -226,12 +373,12 @@ impl RowScan<'_> {
             ..HighsSparseMatrix::default()
         };
         let all_cols: Vec<_> = (0..self.input.num_col_).collect();
-        let all_rows: Vec<_> = (0..self.input.num_row_).collect();
+        let all_rows: Vec<_> = (0..self.rows.len() as HighsInt).collect();
         self.matrix
             .write_csc(&mut csc, &all_cols, &all_rows, &self.col_sizes);
         self.matrix = PresolveMatrix::from_csc(&csc, self.rows.len(), self.columns.len());
         self.bounds = HighsLinearSumBounds::default();
-        self.bounds.set_num_sums(self.input.num_row_);
+        self.bounds.set_num_sums(self.rows.len() as HighsInt);
         for col in 0..self.columns.len() {
             for slot in csc.start_[col] as usize..csc.start_[col + 1] as usize {
                 self.update_sum(col, slot, SumUpdate::Add);
@@ -458,17 +605,31 @@ impl RowScan<'_> {
                 if self.col_sizes[col] != self.col_sizes[other] {
                     continue;
                 }
-                let scale = col_max[col].0 / col_max[other].0;
-                let Some(fix) = self.parallel_col_reduction(other, col, scale) else {
+                let both_integer = self.mip && self.integrality[col] == HighsVarType::Integer
+                    && self.integrality[other] == HighsVarType::Integer;
+                let swap = self.mip && self.integrality[col] == HighsVarType::Integer
+                    && (!both_integer || col_max[col].0.abs() < col_max[other].0.abs());
+                let (stay, duplicate) = if swap { (col, other) } else { (other, col) };
+                let mut scale = col_max[duplicate].0 / col_max[stay].0;
+                if both_integer {
+                    if fractionality(scale).0 > tolerance {
+                        continue;
+                    }
+                    scale = scale.round();
+                }
+                let Some(fix) = self.parallel_col_reduction(stay, duplicate, scale) else {
                     continue;
                 };
+                if fix.is_none() && self.mip && !self.legal_mip_merge(stay, duplicate, scale) {
+                    continue;
+                }
                 let entries: Vec<_> = self
                     .matrix
-                    .column(other)
+                    .column(stay)
                     .map(|p| self.matrix.entry(p))
                     .collect();
                 if entries.iter().all(|&(row, _, a)| {
-                    self.matrix.find(row, col).is_some_and(|p| {
+                    self.matrix.find(row, duplicate).is_some_and(|p| {
                         (self.matrix.entry(p).2 - HighsCDouble::from(scale) * a).abs() <= tolerance
                     })
                 }) {
@@ -478,14 +639,17 @@ impl RowScan<'_> {
                         } else {
                             (self.col_lower[remove], Basis::Lower)
                         };
-                        self.fix_col(remove, value, self.col_cost[remove], status);
-                        remove
-                    } else {
-                        let result = self.merge_column(other, col, scale);
+                        let result = self.fix_col(remove, value, self.col_cost[remove], status);
                         if result != Visit::Continue {
                             return result;
                         }
-                        col
+                        remove
+                    } else {
+                        let result = self.merge_column(stay, duplicate, scale);
+                        if result != Visit::Continue {
+                            return result;
+                        }
+                        duplicate
                     };
                     deleted = Some((position, remove));
                     break;
@@ -507,7 +671,7 @@ impl RowScan<'_> {
             }
         }
         buckets.clear();
-        let basis = may_require_basis_postsolve(self.options);
+        let basis = !self.mip && may_require_basis_postsolve(self.options);
         for row in 0..self.rows.len() {
             if self.deleted_rows[row] {
                 continue;
@@ -654,7 +818,22 @@ impl RowScan<'_> {
         let tol = self.options.dual_feasibility_tolerance;
         let sign = scale > 0.0;
         let implied = |col, upper| {
-            self.implied_with_margin(col, upper, self.options.primal_feasibility_tolerance)
+            if !self.mip {
+                return self.implied_with_margin(col, upper, self.primal_tolerance());
+            }
+            let integer = self.integrality[stay] == HighsVarType::Integer;
+            let duplicate_int = self.integrality[duplicate] == HighsVarType::Integer;
+            if (col == stay && integer && !duplicate_int)
+                || (col == duplicate && integer && duplicate_int && scale != 1.0)
+            {
+                return false;
+            }
+            let tol = self.primal_tolerance();
+            if upper {
+                self.implied.upper[col] <= self.col_upper[col] + tol
+            } else {
+                self.implied.lower[col] >= self.col_lower[col] - tol
+            }
         };
         let prefer_stay = || {
             if implied(stay, sign) && self.col_lower[duplicate] != -INF {
@@ -700,6 +879,23 @@ impl RowScan<'_> {
         }
     }
 
+    fn legal_mip_merge(&self, stay: usize, remove: usize, scale: f64) -> bool {
+        let x_int = self.integrality[stay] == HighsVarType::Integer;
+        let y_int = self.integrality[remove] == HighsVarType::Integer;
+        let tol = self.primal_tolerance();
+        let range = |col, int| {
+            let (lo, hi): (f64, f64) = (self.col_lower[col], self.col_upper[col]);
+            if int { (hi + tol).floor() - (lo - tol).ceil() } else { hi - lo }
+        };
+        let scale = scale.abs();
+        scale > 0.0 && match (x_int, y_int) {
+            (true, true) => scale <= range(stay, true) + 1.0 + tol,
+            (true, false) => scale >= 1.0 / range(remove, false),
+            (false, true) => scale <= range(stay, false),
+            (false, false) => true,
+        }
+    }
+
     fn merge_column(&mut self, stay: usize, remove: usize, scale: f64) -> Visit {
         let x = [self.col_lower[stay], self.col_upper[stay]];
         let y = [self.col_lower[remove], self.col_upper[remove]];
@@ -715,12 +911,31 @@ impl RowScan<'_> {
             bounds: x,
             duplicate_bounds: y,
             scale,
+            integer: if self.mip {
+                [stay, remove].map(|col| self.integrality[col] == HighsVarType::Integer)
+            } else {
+                [false; 2]
+            },
         });
+        let redetect_implied_integer = self.mip && self.integrality[stay] == HighsVarType::Integer
+            && self.integrality[remove] == HighsVarType::ImplicitInteger;
+        if self.mip && self.integrality[stay] == HighsVarType::Integer
+            && self.integrality[remove] != HighsVarType::Integer
+        {
+            self.integrality[stay] = HighsVarType::Continuous;
+        }
         self.mark_changed_col(stay);
-        self.col_lower[stay] = lo;
-        self.update_relaxed_bound(stay, SumUpdate::Lower(x[0]), false);
-        self.col_upper[stay] = hi;
-        self.update_relaxed_bound(stay, SumUpdate::Upper(x[1]), true);
+        if self.mip {
+            let result = self.change_mip_col_bounds(stay, lo, hi);
+            if result != Visit::Continue {
+                return result;
+            }
+        } else {
+            self.col_lower[stay] = lo;
+            self.update_relaxed_bound(stay, SumUpdate::Lower(x[0]), false);
+            self.col_upper[stay] = hi;
+            self.update_relaxed_bound(stay, SumUpdate::Upper(x[1]), true);
+        }
         self.deleted_cols[remove] = true;
         self.removed_cols += 1;
         while let Some(slot) = self.matrix.column_head(remove) {
@@ -734,6 +949,9 @@ impl RowScan<'_> {
         }
         if self.implied.upper_source[stay] != -1 {
             self.change_implied(stay, INF, -1, true);
+        }
+        if redetect_implied_integer {
+            return self.convert_mip_implied_integer(stay);
         }
         Visit::Continue
     }
@@ -759,7 +977,7 @@ impl RowScan<'_> {
                 self.row_lower[remove] * scale,
             )
         };
-        let tol = self.options.primal_feasibility_tolerance;
+        let tol = self.primal_tolerance();
         if hi < self.row_lower[stay] - tol {
             return Visit::Infeasible;
         }

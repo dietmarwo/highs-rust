@@ -4,6 +4,7 @@
 use super::doubleton::disjoint_doubletons;
 use super::initial_rows::{empty_col_status, initial_mip_rows, initial_rows};
 use super::initial_sweep::{empty_col, retain, rule_enabled, sweep, Reduction};
+use super::mip_scaling::scale_mip;
 use crate::cxx::printf::Arg;
 use crate::cxx::ub;
 use crate::highs::PresolveComponentData;
@@ -33,6 +34,8 @@ pub(crate) fn presolve_mip(
     model: &HighsLp,
     options: &HighsOptions,
     read_clock: impl Fn() -> f64,
+    inference: Option<&mut Option<crate::mip::highs_mip_solver_data::PresolvedInference>>,
+    subproblem: bool,
 ) -> Status {
     let lp = &mut data.reduced_lp_;
     *lp = model.clone();
@@ -63,7 +66,7 @@ pub(crate) fn presolve_mip(
     }
     let initial_size = lp.num_col_ + lp.num_row_;
 
-    let mut columns = (0..lp.num_col_).collect();
+    let mut columns: Vec<_> = (0..lp.num_col_).collect();
     let mut rows = (0..lp.num_row_).collect();
     let mut reductions = Vec::new();
     let mut log = vec![HighsPresolveRuleLog::default(); K_PRESOLVE_RULE_COUNT as usize];
@@ -86,26 +89,31 @@ pub(crate) fn presolve_mip(
         if !enabled {
             highs_log_user(log_options, HighsLogType::Info, "\nPresolve is switched off\n", &[]);
             // presolveReturn() still runs scaleMIP on the whole model.
-            if mip_scaling_needed(lp) {
-                ub::not_ported("HPresolve::scaleMIP (Phase 9b)");
-                return Status::NullError;
-            }
-            break 'presolve Status::NotReduced;
+            scale_mip(lp, &columns, &mut reductions, options.small_matrix_value);
+            break 'presolve if reductions.is_empty() {
+                Status::NotReduced
+            } else {
+                Status::Reduced
+            };
         }
         if options.presolve_rule_test != 0 {
             return Status::NullError;
         }
-        let status = initial_mip_rows(lp, options, &mut columns, &mut rows, &mut reductions, &mut log, stop);
-        // A model reduced to empty reaches the main loop, whose first
-        // size report fires; a reached limit returns before it.
-        if status == Status::ReducedToEmpty
-            && options.log_options.output_flag()
-            && ((lp.num_col_ + lp.num_row_) as f64) < 0.85 * initial_size as f64
-            && !stop(reductions.len())
-        {
-            report_size(lp, options, read_clock());
-        }
-        status
+        initial_mip_rows(
+            lp, options, &mut columns, &mut rows, &mut reductions, &mut log, stop,
+            || options.time_limit.is_finite() && read_clock() > options.time_limit,
+            |rows, cols, nnz| {
+                if log_options.output_flag() {
+                    let elapsed = read_clock();
+                    if ((rows + cols) as f64) < 0.85 * initial_size as f64
+                        || elapsed > presolve_start + 10.0
+                    {
+                        report_dimensions(options, rows, cols, nnz, elapsed);
+                    }
+                }
+            },
+            inference, subproblem,
+        )
     };
     if status == Status::NullError {
         return status;
@@ -128,34 +136,6 @@ pub(crate) fn presolve_mip(
     // assignment is commented out), so the published log stays empty.
     let _ = log;
     status
-}
-
-/// Whether `HPresolve::scaleMIP` would transform a column, which records a
-/// reduction. It first scales each row with a continuous column by a power
-/// of two that brings its largest continuous coefficient near one (rows
-/// scaling alone records nothing), then checks each continuous column the
-/// same way.
-fn mip_scaling_needed(lp: &HighsLp) -> bool {
-    let scale = |max_abs: f64| (-max_abs.log2()).round().exp2();
-    let a = &lp.a_matrix_;
-    let continuous = |col: usize| lp.integrality_.get(col).map_or(true, |&k| k == HighsVarType::Continuous);
-    let columns = || (0..lp.num_col_ as usize).filter(|&col| continuous(col));
-    let mut row_scale = vec![0.0_f64; lp.num_row_ as usize];
-    for col in columns() {
-        for k in a.start_[col] as usize..a.start_[col + 1] as usize {
-            let row = a.index_[k] as usize;
-            row_scale[row] = row_scale[row].max(a.value_[k].abs());
-        }
-    }
-    // (the sign of a row scale does not change a column's largest |a|)
-    let row_scale: Vec<f64> =
-        row_scale.iter().map(|&max_abs| if max_abs == 0.0 { 1.0 } else { scale(max_abs) }).collect();
-    columns().any(|col| {
-        let max_abs = (a.start_[col] as usize..a.start_[col + 1] as usize)
-            .map(|k| (a.value_[k] * row_scale[a.index_[k] as usize]).abs())
-            .fold(0.0_f64, f64::max);
-        max_abs != 0.0 && scale(max_abs) != 1.0
-    })
 }
 
 pub(crate) fn presolve_lp(

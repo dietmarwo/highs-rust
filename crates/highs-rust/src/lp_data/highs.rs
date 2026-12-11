@@ -112,7 +112,7 @@ use crate::lp_data::highs_solution_debug::{
     debug_primal_solution_right_size,
 };
 use crate::lp_data::highs_info_debug::debug_info;
-use crate::lp_data::highs_solve::{assess_excessive_objective_bound_scaling, solve_lp, solve_mip, solve_qp};
+use crate::lp_data::highs_solve::{assess_excessive_objective_bound_scaling, solve_lp, solve_mip_with_context, solve_qp};
 use crate::lp_data::hstruct::HighsUserScaleData;
 
 // Stage 8e
@@ -648,10 +648,21 @@ impl Highs {
     /// `resetOptions()`.
     pub fn reset_options(&mut self) -> HighsStatus {
         self.rust_node_reoptimization_ = false;
+        self.mip_incumbent_tolerances_ = None;
         self.assessed_node_matrix_ = None;
         self.ekk_instance_.clear_node_bases();
         reset_local_options(&mut self.options_.borrow_mut().s);
         self.option_change_action()
+    }
+
+    /// Set the feasibility and integrality tolerances for admitting serial
+    /// MIP incumbents in the original model coordinates.
+    pub fn set_mip_incumbent_tolerances(&mut self, feasibility: f64, integrality: f64) -> HighsStatus {
+        if !feasibility.is_finite() || !integrality.is_finite() || feasibility < 0.0 || integrality < 0.0 {
+            return HighsStatus::Error;
+        }
+        self.mip_incumbent_tolerances_ = Some((feasibility, integrality));
+        HighsStatus::Ok
     }
 
     /// `writeOptions(filename, report_only_deviations)`.
@@ -5445,6 +5456,8 @@ impl Highs {
                 &self.model_.lp_,
                 &opt_rc.borrow(),
                 || timer.borrow().read(0) - mip_start,
+                None,
+                self.mip_subproblem_,
             );
             self.presolve_.presolve_status_ = presolve_return_status;
             if presolve_return_status == HighsPresolveStatus::NullError {
@@ -5556,6 +5569,12 @@ impl Highs {
         };
         let have_dual_solution = data.recovered_solution_.dual_valid;
         let have_basis = data.recovered_basis_.valid;
+        if (have_dual_solution || have_basis) && reductions.iter().any(|r| {
+            matches!(r, crate::presolve::initial_sweep::Reduction::FourierMotzkin(_))
+        }) {
+            ub::not_ported("HighsPostsolveStack::undoFourierMotzkinBlock dual and basis recovery");
+            return HighsPostsolveStatus::NoPrimalSolutionError;
+        }
         // R10: `EqualityRowAddition(s)::undo` only `assert(!basis.valid)`.
         // Presolve adds equations only when no basis postsolve is
         // expected, but a caller may still pass a basis; the reference
@@ -5964,7 +5983,9 @@ impl Highs {
         }
 
         // Solve the MIP
-        let return_status = solve_mip(&mut solver_object, message);
+        let return_status = solve_mip_with_context(
+            &mut solver_object, message, self.mip_subproblem_, self.mip_incumbent_tolerances_,
+        );
         // Extract the model status
         let model_status = solver_object.model_status_;
         self.model_status_ = model_status;

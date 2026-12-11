@@ -144,7 +144,8 @@ extern "C" std::size_t phase9b_mip_prefix(int kind, HighsInt limit,
   Highs highs;
   highs.setOptionValue("output_flag", false);
   highs.setOptionValue("threads", 1);
-  highs.setOptionValue("presolve", "on");
+  const bool scaling_only = kind == 8 || kind == 9;
+  highs.setOptionValue("presolve", scaling_only ? "off" : "on");
   highs.setOptionValue("presolve_reduction_limit", limit);
   HighsLp model;
   model.num_col_ = 3;
@@ -180,6 +181,47 @@ extern "C" std::size_t phase9b_mip_prefix(int kind, HighsInt limit,
     model.integrality_.push_back(HighsVarType::kInteger);
     model.a_matrix_.start_.push_back(2);
   }
+  if (kind >= 5 && kind <= 7) {
+    model.num_col_ = 2;
+    model.num_row_ = 1;
+    model.col_cost_ = {1., 2.};
+    model.col_lower_ = {0., 0.};
+    model.col_upper_ = {5., 5.};
+    model.integrality_.resize(2);
+    if (kind != 5) model.integrality_[1] = HighsVarType::kInteger;
+    model.row_lower_ = {kind == 7 ? 3. : 8.};
+    model.row_upper_ = model.row_lower_;
+    model.setMatrixDimensions();
+    model.a_matrix_.start_ = {0, 1, 2};
+    model.a_matrix_.index_ = {0, 0};
+    model.a_matrix_.value_ = {2., kind == 5 ? 3. : 4.};
+  }
+  if (scaling_only) {
+    model.num_col_ = 4;
+    model.col_cost_ = {0., 0., 0., 0.};
+    model.col_lower_ = {0., 0., 0., 0.};
+    model.col_upper_ = {5., 5., 5., 5.};
+    model.integrality_ = {HighsVarType::kInteger, HighsVarType::kContinuous,
+                          HighsVarType::kContinuous, HighsVarType::kContinuous};
+    model.row_lower_ = {-2., -10.};
+    model.row_upper_ = {kHighsInf, 6.};
+    model.setMatrixDimensions();
+    model.a_matrix_.start_ = {0, 1, 3, 5, 6};
+    model.a_matrix_.index_ = {0, 1, 0, 0, 1, 1};
+    model.a_matrix_.value_ = {kind == 9 ? 2e-9 : 1., 4., 8., 1., 0.25, 2.};
+  }
+  if (kind == 10) {
+    model.col_cost_ = {1., 1., 1.};
+    model.col_lower_ = {0., 0., 0.};
+    model.col_upper_ = {20., 20., 20.};
+    model.integrality_ = {HighsVarType::kInteger, HighsVarType::kInteger,
+                          HighsVarType::kContinuous};
+    model.row_lower_ = {-kHighsInf, -kHighsInf};
+    model.row_upper_ = {5.2, 1.};
+    model.a_matrix_.start_ = {0, 1, 2, 3};
+    model.a_matrix_.index_ = {0, 0, 1};
+    model.a_matrix_.value_ = {2., 4., 1.};
+  }
   highs.passModel(model);
   Words words;
   words.push_back(static_cast<HighsInt>(highs.presolve()));
@@ -207,7 +249,16 @@ extern "C" std::size_t phase9b_mip_prefix(int kind, HighsInt limit,
     for (HighsInt i = 0; i < lp.num_row_; ++i)
       words.push_back(highs.getPresolveOrigRowsIndex()[i]);
     for (auto v : lp.integrality_) words.push_back(static_cast<HighsInt>(v));
-    if (status == HighsPresolveStatus::kReducedToEmpty) {
+    if (scaling_only) {
+      HighsSolution scaled;
+      scaled.value_valid = true;
+      scaled.col_value = {1., 1., 0.125, 0.25};
+      words.push_back(static_cast<HighsInt>(highs.postsolve(scaled)));
+      const auto& solution = highs.getSolution();
+      words.push_back(solution.value_valid);
+      for (double x : solution.col_value) mip_prefix_double(words, x);
+      for (double x : solution.row_value) mip_prefix_double(words, x);
+    } else if (status == HighsPresolveStatus::kReducedToEmpty) {
       HighsSolution empty;
       words.push_back(static_cast<HighsInt>(highs.postsolve(empty)));
       words.push_back(static_cast<HighsInt>(highs.getModelStatus()));

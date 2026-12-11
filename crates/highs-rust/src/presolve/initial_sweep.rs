@@ -18,6 +18,11 @@ const INF: f64 = f64::INFINITY;
 
 #[derive(Clone, Debug)]
 pub(crate) enum Reduction {
+    LinearTransform {
+        col: usize,
+        scale: f64,
+        constant: f64,
+    },
     FixedCol {
         col: usize,
         value: f64,
@@ -31,6 +36,7 @@ pub(crate) enum Reduction {
     Doubleton(super::doubleton::Doubleton),
     ZeroCostSingleton(super::substitution::ZeroCostSingleton),
     FreeColumn(super::substitution::FreeColumn),
+    FourierMotzkin(Vec<super::initial_rows::fourier_motzkin::Elimination>),
     ImpliedEquation {
         row: usize,
         at_lower: bool,
@@ -49,6 +55,7 @@ pub(crate) enum Reduction {
         bounds: [f64; 2],
         duplicate_bounds: [f64; 2],
         scale: f64,
+        integer: [bool; 2],
     },
     EqualityRowAddition {
         row: usize,
@@ -73,11 +80,25 @@ pub(crate) fn rule_enabled(options: &HighsOptions, rule: i32) -> bool {
     options.presolve_rule_off & (HighsInt::from(1) << rule) == 0
 }
 
+/// Apply the forward primal column transformations in reduction order.
+pub(crate) fn project_primal(point: &[f64], columns: &[HighsInt], reductions: &[Reduction]) -> Vec<f64> {
+    let mut point = point.to_vec();
+    for reduction in reductions {
+        match *reduction {
+            Reduction::LinearTransform { col, scale, constant } => point[col] = (point[col] - constant) / scale,
+            Reduction::DuplicateColumn { col, duplicate, scale, .. } => point[col] += scale * point[duplicate],
+            _ => {}
+        }
+    }
+    columns.iter().map(|&col| point[col as usize]).collect()
+}
+
 impl Reduction {
     // ReductionType ordinals and original indices for the reference oracle.
     pub(crate) fn trace(&self) -> Vec<HighsInt> {
         let index = |i: usize| i as HighsInt;
         match *self {
+            Self::LinearTransform { col, .. } => vec![0, index(col)],
             Self::FreeColumn(ref r) => vec![1, index(r.row), index(r.col)],
             Self::Doubleton(ref r) => vec![2, index(r.row), index(r.subst), index(r.stay)],
             Self::EqualityRowAddition { row, equation, .. } => vec![3, index(row), index(equation)],
@@ -97,6 +118,7 @@ impl Reduction {
             Self::DuplicateRow { row, duplicate, .. } => vec![12, index(row), index(duplicate)],
             Self::DuplicateColumn { col, duplicate, .. } => vec![13, index(col), index(duplicate)],
             Self::ZeroCostSingleton(ref r) => vec![14, index(r.row), index(r.col)],
+            Self::FourierMotzkin(_) => vec![15],
         }
     }
 }
@@ -484,6 +506,13 @@ pub(crate) fn undo(
     }
     for reduction in reductions.iter().rev() {
         match *reduction {
+            Reduction::LinearTransform { col, scale, constant } => {
+                solution.col_value[col] *= scale;
+                solution.col_value[col] += constant;
+                if solution.dual_valid {
+                    solution.col_dual[col] /= scale;
+                }
+            }
             Reduction::FixedCol {
                 col,
                 value,
@@ -514,6 +543,11 @@ pub(crate) fn undo(
             Reduction::Doubleton(ref reduction) => reduction.undo(options, solution, basis),
             Reduction::ZeroCostSingleton(ref reduction) => reduction.undo(options, solution, basis),
             Reduction::FreeColumn(ref reduction) => reduction.undo(solution, basis),
+            Reduction::FourierMotzkin(ref steps) => {
+                for step in steps.iter().rev() {
+                    step.lift(&mut solution.col_value, options.primal_feasibility_tolerance);
+                }
+            }
             Reduction::ImpliedEquation {
                 row,
                 at_lower,
@@ -593,6 +627,7 @@ pub(crate) fn undo(
                 bounds,
                 duplicate_bounds,
                 scale,
+                integer,
             } => {
                 if solution.dual_valid {
                     solution.col_dual[duplicate] = solution.col_dual[col] * scale;
@@ -631,9 +666,28 @@ pub(crate) fn undo(
                         };
                         let other = f64::from((HighsCDouble::from(merged) - value) / scale);
                         let clipped = other.clamp(duplicate_bounds[0], duplicate_bounds[1]);
+                        let mip_tolerance = options.mip_feasibility_tolerance;
+                        let clipped = if integer[1]
+                            && clipped == other
+                            && (other - other.round()).abs() > mip_tolerance
+                        {
+                            other.floor()
+                        } else {
+                            clipped
+                        };
                         solution.col_value[duplicate] = clipped;
                         if other != clipped {
-                            solution.col_value[col] = merged - scale * clipped;
+                            let mut value = merged - scale * clipped;
+                            if integer[0] && !integer[1] {
+                                value = if (other > duplicate_bounds[1]) == (scale > 0.0) {
+                                    (value - mip_tolerance).ceil()
+                                } else {
+                                    (value + mip_tolerance).floor()
+                                };
+                                solution.col_value[duplicate] =
+                                    f64::from((HighsCDouble::from(merged) - value) / scale);
+                            }
+                            solution.col_value[col] = value;
                             if clipped == duplicate_bounds[1] {
                                 Basis::Upper
                             } else {

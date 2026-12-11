@@ -45,6 +45,7 @@ use crate::cxx::ub;
 use crate::highs_external_api::HighsExternalApi;
 use crate::io::highs_io::{highs_format_to_string, highs_log_dev, highs_log_user};
 use crate::lp_data::hconst::*;
+use crate::lp_data::highs_callback::HighsCallback;
 use crate::lp_data::highs_info::HighsInfo;
 use crate::lp_data::highs_lp::HighsLp;
 use crate::lp_data::highs_lp_solver_object::HighsLpSolverObject;
@@ -288,10 +289,7 @@ pub fn solve_lp(solver_object: &mut HighsLpSolverObject, message: &str) -> Highs
                 // Use IPX to solve the LP:
                 // solveCatchCall(options.log_options, "IPX", ...,
                 // solveLpIpx(solver_object))
-                call_status = {
-                    ub::not_ported("solveLpIpx (Phase 10)");
-                    HighsStatus::Error
-                };
+                call_status = crate::ipm::ipx_wrapper::solve_lp_ipx(solver_object);
                 return_status = interpret_call_status(&options_rc.borrow().log_options, call_status, return_status, "solveLpIpx");
             }
         } else {
@@ -1281,11 +1279,18 @@ pub fn check_optimality(solver_type: &str, options: &HighsOptions, info: &HighsI
     HighsStatus::Error
 }
 
-/// `solveMip(solver_object, message)`. The admitted presolve-only route
-/// checks the lifted solution against the incumbent model.
+/// `solveMip(solver_object, message)`. Presolve and serial root closures
+/// check the lifted solution against the incumbent model.
 ///
 /// Domain (asserted): the matrix is not row-wise.
-pub fn solve_mip(solver_object: &mut HighsMipSolverObject, _message: &str) -> HighsStatus {
+pub fn solve_mip(solver_object: &mut HighsMipSolverObject, message: &str) -> HighsStatus {
+    solve_mip_with_context(solver_object, message, false, None)
+}
+
+pub(crate) fn solve_mip_with_context(
+    solver_object: &mut HighsMipSolverObject, _message: &str, subproblem: bool,
+    incumbent_tolerances: Option<(f64, f64)>,
+) -> HighsStatus {
     let options_rc = solver_object.options_.clone();
 
     // Run the MIP solver
@@ -1319,38 +1324,321 @@ pub fn solve_mip(solver_object: &mut HighsMipSolverObject, _message: &str) -> Hi
             );
         }
     }
-    // The admitted route reproduces the reference's results, not its MIP
-    // log or improving-solution file, so it needs both switched off.
-    let quiet = {
+    // The serial solver has its own detailed diagnostics and does not provide
+    // the reference's MIP progress log or improving-solution file.
+    let (supported_output, controlled) = {
         let options = options_rc.borrow();
-        !options.log_options.output_flag() && options.mip_improving_solution_file.is_empty()
+        let controlled = controlled_serial_mip(&options);
+        let detailed = options.log_options.log_dev_level()
+            >= crate::io::highs_io::K_HIGHS_LOG_DEV_LEVEL_DETAILED;
+        (options.mip_improving_solution_file.is_empty()
+            && (!options.log_options.output_flag() || (controlled && detailed)), controlled)
     };
-    if quiet
+    if supported_output
         && !has_semi_variables
-        && !solver_object.solution_.value_valid
-        && !(K_CALLBACK_MIP_SOLUTION..=K_CALLBACK_MIP_USER_SOLUTION)
-            .any(|kind| solver_object.callback_.borrow().callback_active(kind))
+        && (!solver_object.solution_.value_valid || controlled)
+        && !(K_CALLBACK_MIP_SOLUTION..=K_CALLBACK_MIP_USER_SOLUTION).any(|kind| {
+            kind != K_CALLBACK_MIP_INTERRUPT && solver_object.callback_.borrow().callback_active(kind)
+        })
     {
         let mut options = options_rc.borrow().clone();
         options.objective_bound = K_HIGHS_INF;
+        let incumbent_tolerances = incumbent_tolerances.unwrap_or((
+            options.mip_feasibility_tolerance, options.mip_feasibility_tolerance,
+        ));
         let mut data = crate::highs::PresolveComponentData::default();
         let timer = &solver_object.timer_;
         let started_at = timer.borrow().read(0);
+        let elapsed = || timer.borrow().read(0) - started_at;
+        let interrupt = solver_object.callback_.borrow().callback_active(K_CALLBACK_MIP_INTERRUPT);
+        if controlled && interrupt && !options.time_limit.is_finite() {
+            // Keep the presolver's periodic clock checks enabled on untimed
+            // interruptible solves.
+            options.time_limit = f64::MAX;
+        }
+        let cancelled = std::rc::Rc::new(std::cell::Cell::new(false));
+        let poll_interrupt: Option<std::rc::Rc<dyn Fn() -> bool>> = (controlled && interrupt).then(|| {
+            let callback = solver_object.callback_.clone();
+            let timer = solver_object.timer_.clone();
+            let cancelled = cancelled.clone();
+            let sense = mip.sense_ as i8 as f64;
+            std::rc::Rc::new(move || {
+                if !cancelled.get() {
+                    let time = timer.borrow().read(0) - started_at;
+                    cancelled.set(mip_interrupt(&mut callback.borrow_mut(), sense, time));
+                }
+                cancelled.get()
+            }) as std::rc::Rc<dyn Fn() -> bool>
+        });
+        let elapsed_or_interrupted = || {
+            if poll_interrupt.as_ref().is_some_and(|poll| poll()) {
+                f64::INFINITY
+            } else {
+                elapsed()
+            }
+        };
+        let mut inference = None;
         let status = crate::presolve::h_presolve::presolve_mip(
-            &mut data, mip, &options, || timer.borrow().read(0) - started_at,
+            &mut data, mip, &options, elapsed_or_interrupted,
+            Some(&mut inference), subproblem,
         );
-        if status == HighsPresolveStatus::ReducedToEmpty && data.reduced_lp_.num_row_ == 0 {
+        if cancelled.get() {
+            return finish_mip_before_search(solver_object, &mut options, HighsModelStatus::Interrupt, f64::NEG_INFINITY, incumbent_tolerances);
+        }
+        if matches!(status, HighsPresolveStatus::Infeasible | HighsPresolveStatus::UnboundedOrInfeasible) {
+            let status = if status == HighsPresolveStatus::Infeasible {
+                HighsModelStatus::Infeasible
+            } else {
+                HighsModelStatus::UnboundedOrInfeasible
+            };
+            return finish_mip_before_search(solver_object, &mut options, status, f64::NEG_INFINITY, incumbent_tolerances);
+        }
+        let simplex_root = options.mip_lp_solver == K_SIMPLEX_STRING
+            || (options.mip_lp_solver == K_HIGHS_CHOOSE_STRING
+                && !use_solver_selection(options.solver_select_strategy));
+        // A pre-root heuristic can close a zero-cost model before the LP.
+        // Its incumbent choice and work counters are observable.
+        let costed_root = data.reduced_lp_.col_cost_.iter().any(|&cost| cost != 0.0);
+        let feasibility_jump = options.mip_heuristic_run_feasibility_jump && !cfg!(feature = "highsint64");
+        let mut solution = HighsSolution::default();
+        let mut work = (0, 0);
+        let proven = if status == HighsPresolveStatus::ReducedToEmpty && data.reduced_lp_.num_row_ == 0 {
+            true
+        } else if simplex_root
+            && matches!(status, HighsPresolveStatus::NotReduced | HighsPresolveStatus::Reduced)
+            && data.reduced_lp_.num_col_ > 0
+        {
+            use crate::mip::highs_lp_relaxation::LpStatus;
+            use crate::mip::highs_feasibility_jump::FeasibilityJumpResult;
+            use crate::mip::highs_mip_solver_data::RootRelaxation;
+            RootRelaxation::round_integral_row_bounds(&mut data.reduced_lp_, &options);
+            if let Ok(mut root) = RootRelaxation::with_presolved_inference(&data.reduced_lp_, &options, inference) {
+                let limit = if options.mip_max_nodes == 0 || options.mip_max_leaves == 0 {
+                    Some(HighsModelStatus::SolutionLimit)
+                } else if elapsed() >= options.time_limit {
+                    Some(HighsModelStatus::TimeLimit)
+                } else {
+                    None
+                };
+                if limit.is_some() || interrupt {
+                    if !root.prepare_domain() {
+                        return finish_mip_before_search(solver_object, &mut options, HighsModelStatus::Infeasible, f64::INFINITY, incumbent_tolerances);
+                    }
+                    if interrupt && check_mip_setup_interrupt(solver_object, elapsed()) {
+                        return finish_mip_before_search(solver_object, &mut options, HighsModelStatus::Interrupt, f64::NEG_INFINITY, incumbent_tolerances);
+                    }
+                    if let Some(limit) = limit {
+                        return finish_mip_before_search(solver_object, &mut options, limit, f64::NEG_INFINITY, incumbent_tolerances);
+                    }
+                    if interrupt && !controlled {
+                        ub::not_ported("HighsMipSolver (Phase 11)");
+                        return HighsStatus::Error;
+                    }
+                }
+                if controlled {
+                    let stack = &data.post_solve_stack;
+                    let Some(reductions) = stack.initial_sweep.as_deref() else {
+                        return HighsStatus::Error;
+                    };
+                    let tolerance = options.mip_feasibility_tolerance;
+                    let original_domain = crate::mip::highs_domain::BoundHistory::new(
+                        mip.col_lower_.clone(), mip.col_upper_.clone(), &mip.integrality_, tolerance,
+                    );
+                    let original = crate::mip::highs_lp_relaxation::LpResolveModel::new(mip, &original_domain);
+                    let reduced_offset = data.reduced_lp_.offset_;
+                    let sense = mip.sense_ as i8 as f64;
+                    let start = solver_object.solution_.value_valid
+                        .then(|| solver_object.solution_.col_value.as_slice())
+                        .filter(|point| original.verify_original_point(point, incumbent_tolerances))
+                        .map(|point| crate::presolve::initial_sweep::project_primal(point, &stack.orig_col_index, reductions));
+                    let mut invalid_lift = false;
+                    let mut repair_pivots = 0;
+                    let run = root.solve_serial(&options, subproblem, start.as_deref(), poll_interrupt.as_ref(), || {
+                        let time = elapsed_or_interrupted();
+                        if cancelled.get() { 0.0 } else { options.time_limit - time }
+                    }, |point, value, incumbent| {
+                        let mut candidate = HighsSolution { col_value: point.to_vec(), ..HighsSolution::default() };
+                        crate::presolve::initial_sweep::undo(
+                            mip, &options, &stack.orig_col_index, &stack.orig_row_index, reductions,
+                            &mut candidate, &mut HighsBasis::default(),
+                        );
+                        let mut original_value = sense * (original.objective(&candidate.col_value) + mip.offset_);
+                        let reduced_value = value + reduced_offset;
+                        if !original_value.is_finite() || !reduced_value.is_finite()
+                            || (original_value - reduced_value).abs() > tolerance.max(reduced_value.abs() * 1e-10)
+                        {
+                            invalid_lift = true;
+                            return None;
+                        }
+                        let mut accepted_value = value;
+                        if !original.verify_original_point(&candidate.col_value, incumbent_tolerances) {
+                            if !snap_mip_integer_columns(mip, &mut candidate.col_value, tolerance) {
+                                invalid_lift = true;
+                                return None;
+                            }
+                            if !original.verify_original_point(&candidate.col_value, incumbent_tolerances) {
+                                let repaired = repair_mip_incumbent(mip, &candidate.col_value, &options,
+                                    incumbent_tolerances.0, options.time_limit - elapsed_or_interrupted(),
+                                    poll_interrupt.as_ref(), &mut repair_pivots);
+                                let Some(repaired) = repaired.filter(|point| original.verify_original_point(point, incumbent_tolerances)) else {
+                                    invalid_lift = true;
+                                    return None;
+                                };
+                                candidate.col_value = repaired;
+                            }
+                            original_value = sense * (original.objective(&candidate.col_value) + mip.offset_);
+                            // The repaired original point determines the new
+                            // cutoff. Its value in the reduced objective
+                            // excludes the offset removed from the tree LP.
+                            accepted_value = original_value - reduced_offset;
+                        }
+                        if !accepted_value.is_finite() || accepted_value >= incumbent {
+                            return None;
+                        }
+                        solution = candidate;
+                        Some(accepted_value)
+                    });
+                    if let Ok(mut run) = run {
+                        run.pivots += repair_pivots;
+                        if cancelled.get() {
+                            run.status = HighsModelStatus::Interrupt;
+                        }
+                        if invalid_lift && matches!(run.status, HighsModelStatus::Optimal | HighsModelStatus::Infeasible) {
+                            solver_object.model_status_ = HighsModelStatus::SolveError;
+                            return HighsStatus::Error;
+                        }
+                        let bound = run.lower_bound + reduced_offset;
+                        if solution.col_value.is_empty() {
+                            return finish_mip_without_point(solver_object, &mut options, run.status, bound, (run.nodes, run.pivots));
+                        }
+                        let result = finish_mip_with_optimum(
+                            mip, &mut options, &mut solution, solver_object.highs_info_, &mut solver_object.model_status_,
+                        );
+                        if result != HighsStatus::Ok {
+                            return result;
+                        }
+                        let info = &mut solver_object.highs_info_;
+                        if run.status != HighsModelStatus::Optimal {
+                            let incumbent = info.objective_function_value;
+                            let bound = bound.min(sense * incumbent);
+                            let gap = sense * incumbent - bound;
+                            info.mip_dual_bound = sense * bound;
+                            info.mip_gap = if gap == 0.0 { 0.0 } else if incumbent == 0.0 { f64::INFINITY } else { gap / incumbent.abs() };
+                        }
+                        info.mip_node_count = run.nodes;
+                        info.simplex_iteration_count = HighsInt::try_from(run.pivots).unwrap_or(-1);
+                        solver_object.model_status_ = run.status;
+                        *solver_object.solution_ = solution;
+                        return crate::lp_data::highs_model_utils::highs_status_from_highs_model_status(run.status);
+                    }
+                    solver_object.model_status_ = HighsModelStatus::SolveError;
+                    return HighsStatus::Error;
+                } else if !costed_root && feasibility_jump {
+                    if !root.prepare_domain() {
+                        return finish_mip_without_point(solver_object, &mut options,
+                            HighsModelStatus::Infeasible, f64::INFINITY, (0, 0));
+                    }
+                    match root.zero_objective_incumbent(&options, || elapsed() >= options.time_limit) {
+                        FeasibilityJumpResult::Feasible { point, .. } => {
+                            solution.col_value = point;
+                            work = (1, 0);
+                            true
+                        }
+                        FeasibilityJumpResult::InconsistentBounds => {
+                            return finish_mip_without_point(solver_object, &mut options,
+                                HighsModelStatus::Infeasible, f64::INFINITY, (0, 0));
+                        }
+                        FeasibilityJumpResult::NoPoint => false,
+                    }
+                } else {
+                    let box_bound = root.lower_bound;
+                    let mut roundable = false;
+                    let lp_status = root.evaluate(|| options.time_limit - elapsed(), |_, _| roundable = true);
+                    if lp_status == LpStatus::Infeasible {
+                        let nodes = i64::from(!root.domain.infeasible());
+                        let pivots = root.lp.simplex_iterations;
+                        return finish_mip_without_point(
+                            solver_object, &mut options, HighsModelStatus::Infeasible,
+                            f64::INFINITY, (nodes, pivots),
+                        );
+                    }
+                    // Pre-root heuristics can already attain the independent
+                    // objective bound. Compare that path before admitting it.
+                    let pre_root_proof = root.lp.objective <= box_bound + options.mip_feasibility_tolerance;
+                    if lp_status == LpStatus::Optimal && pre_root_proof && !feasibility_jump && root.lp.simplex_iterations == 0 {
+                        root.trivial_heuristics(|_, point, value| {
+                            if solution.col_value.is_empty() && value == box_bound && root.check_reduced_point(point) {
+                                solution.col_value.extend_from_slice(point);
+                            }
+                        });
+                        work = (1, 0);
+                        !solution.col_value.is_empty()
+                    } else if lp_status == LpStatus::Optimal && root.lp.fractional.is_empty() && !pre_root_proof {
+                        solution.col_value.clone_from(&root.lp.solver().get_solution().col_value);
+                        work = (1, root.lp.simplex_iterations as HighsInt);
+                        true
+                    } else if lp_status == LpStatus::Optimal && !root.lp.fractional.is_empty() && !roundable
+                        && !feasibility_jump && options.presolve == K_HIGHS_OFF_STRING
+                        && !options.mip_detect_symmetry && !options.mip_heuristic_run_zi_round
+                        && !options.mip_heuristic_run_shifting
+                    {
+                        if let Some((point, pivots)) = root.prove_fractional_root(&options, options.time_limit - elapsed()) {
+                            solution.col_value = point;
+                            work = (1, HighsInt::try_from(pivots).unwrap_or(-1));
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                }
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if proven {
+            let proof_time = timer.borrow().read(0) - started_at;
             let stack = &data.post_solve_stack;
             let reductions = stack.initial_sweep.as_deref().expect("completed presolve");
-            let mut solution = HighsSolution::default();
             crate::presolve::initial_sweep::undo(
                 mip, &options, &stack.orig_col_index, &stack.orig_row_index,
                 reductions, &mut solution, &mut HighsBasis::default(),
             );
-            let result = finish_mip_reduced_to_empty(
+            if controlled {
+                use crate::mip::{highs_domain::BoundHistory, highs_lp_relaxation::LpResolveModel};
+                let tolerance = options.mip_feasibility_tolerance;
+                let domain = BoundHistory::new(
+                    mip.col_lower_.clone(), mip.col_upper_.clone(), &mip.integrality_, tolerance,
+                );
+                let original = LpResolveModel::new(mip, &domain);
+                if !original.verify_original_point(&solution.col_value, incumbent_tolerances) {
+                    let bound = original.objective(&solution.col_value);
+                    if !snap_mip_integer_columns(mip, &mut solution.col_value, tolerance)
+                        || !original.verify_original_point(&solution.col_value, incumbent_tolerances)
+                        || (bound - original.objective(&solution.col_value)).abs() > tolerance
+                    {
+                        solver_object.model_status_ = HighsModelStatus::SolveError;
+                        return HighsStatus::Error;
+                    }
+                }
+            }
+            let result = finish_mip_with_optimum(
                 mip, &mut options, &mut solution, solver_object.highs_info_,
                 &mut solver_object.model_status_,
             );
+            if result == HighsStatus::Ok {
+                solver_object.highs_info_.mip_node_count = work.0;
+                solver_object.highs_info_.simplex_iteration_count = work.1;
+                // The supported closures have no certified finite gap
+                // before the proof. The capped gap contributes one per
+                // second until that transition.
+                solver_object.highs_info_.primal_dual_integral = proof_time;
+                solution.col_dual = std::mem::take(&mut solver_object.solution_.col_dual);
+                solution.row_dual = std::mem::take(&mut solver_object.solution_.row_dual);
+            }
             *solver_object.solution_ = solution;
             return result;
         }
@@ -1359,7 +1647,145 @@ pub fn solve_mip(solver_object: &mut HighsMipSolverObject, _message: &str) -> Hi
     HighsStatus::Error
 }
 
-fn finish_mip_reduced_to_empty(
+fn snap_mip_integer_columns(model: &HighsLp, point: &mut [f64], tolerance: f64) -> bool {
+    point.iter_mut().zip(&model.integrality_).all(|(value, &kind)| {
+        if kind == HighsVarType::Integer {
+            let integer = value.round();
+            if !value.is_finite() || (*value - integer).abs() > tolerance {
+                return false;
+            }
+            *value = integer;
+        }
+        true
+    })
+}
+
+fn repair_mip_incumbent(
+    model: &HighsLp, point: &[f64], options: &HighsOptions, feasibility_tolerance: f64, remaining_time: f64,
+    interrupt: Option<&std::rc::Rc<dyn Fn() -> bool>>, pivots: &mut u64,
+) -> Option<Vec<f64>> {
+    let started = std::time::Instant::now();
+    if remaining_time <= 0.0 {
+        return None;
+    }
+    let mut lp = model.clone();
+    for (column, &kind) in model.integrality_.iter().enumerate() {
+        if kind == HighsVarType::Integer {
+            let fixed = point[column].round();
+            if fixed < lp.col_lower_[column] || fixed > lp.col_upper_[column] {
+                return None;
+            }
+            lp.col_lower_[column] = fixed;
+            lp.col_upper_[column] = fixed;
+        }
+    }
+    lp.integrality_.clear();
+    let mut solver = crate::highs::Highs::new();
+    solver.pass_options(options);
+    solver.set_option_value_string("presolve", "on");
+    solver.set_option_value_string("solver", K_SIMPLEX_STRING);
+    let tolerance = (0.1 * feasibility_tolerance)
+        .min(options.primal_feasibility_tolerance).max(1e-10);
+    solver.set_option_value_double("primal_feasibility_tolerance", tolerance);
+    solver.set_option_value_int("simplex_iteration_limit", options.simplex_iteration_limit.min(10_000));
+    if solver.pass_model_lp(lp) == HighsStatus::Error {
+        return None;
+    }
+    if let Some(interrupt) = interrupt.cloned() {
+        solver.set_callback(Some(std::rc::Rc::new(move |_, _, _, input| input.user_interrupt = interrupt())));
+        solver.start_callback(K_CALLBACK_SIMPLEX_INTERRUPT);
+    }
+    let available = remaining_time - started.elapsed().as_secs_f64();
+    if available <= 0.0 {
+        return None;
+    }
+    solver.set_option_value_double("time_limit", available);
+    if solver.run() == HighsStatus::Error {
+        return None;
+    }
+    *pivots += solver.get_info().simplex_iteration_count.max(0) as u64;
+    let solution = solver.get_solution();
+    solution.value_valid.then(|| solution.col_value.clone())
+}
+
+fn controlled_serial_mip(options: &HighsOptions) -> bool {
+    !options.mip_heuristic_run_shifting
+        && options.mip_max_improving_sols == K_HIGHS_I_INF && !options.mip_improving_solution_save
+        && options.mip_rel_gap == 0.0 && options.mip_abs_gap == 0.0
+}
+
+fn check_mip_setup_interrupt(solver: &HighsMipSolverObject, running_time: f64) -> bool {
+    let sense = solver.lp_.sense_ as i8 as f64;
+    mip_interrupt(&mut solver.callback_.borrow_mut(), sense, running_time)
+}
+
+fn mip_interrupt(callback: &mut HighsCallback, sense: f64, running_time: f64) -> bool {
+    callback.clear_highs_callback_output();
+    let output = &mut callback.data_out;
+    output.running_time = running_time;
+    output.objective_function_value = f64::INFINITY;
+    output.mip_node_count = 0;
+    output.mip_total_lp_iterations = 0;
+    output.mip_primal_bound = sense * f64::INFINITY;
+    output.mip_dual_bound = sense * f64::NEG_INFINITY;
+    output.mip_gap = f64::INFINITY;
+    callback.callback_action(K_CALLBACK_MIP_INTERRUPT, b"MIP check limits")
+}
+
+fn finish_mip_before_search(
+    solver: &mut HighsMipSolverObject, options: &mut HighsOptions,
+    status: HighsModelStatus, empty_bound: f64, incumbent_tolerances: (f64, f64),
+) -> HighsStatus {
+    if solver.solution_.value_valid {
+        let model = &*solver.lp_;
+        let tolerance = options.mip_feasibility_tolerance;
+        let domain = crate::mip::highs_domain::BoundHistory::new(
+            model.col_lower_.clone(), model.col_upper_.clone(), &model.integrality_, tolerance,
+        );
+        let index = crate::mip::highs_lp_relaxation::LpResolveModel::new(model, &domain);
+        if index.verify_original_point(&solver.solution_.col_value, incumbent_tolerances) {
+            let call = finish_mip_with_optimum(model, options, solver.solution_, solver.highs_info_, &mut solver.model_status_);
+            if call == HighsStatus::Error {
+                return call;
+            }
+            solver.highs_info_.mip_dual_bound = -(model.sense_ as i8 as f64) * f64::INFINITY;
+            solver.highs_info_.mip_gap = f64::INFINITY;
+            solver.model_status_ = match status {
+                HighsModelStatus::Infeasible | HighsModelStatus::UnboundedOrInfeasible => HighsModelStatus::Unknown,
+                _ => status,
+            };
+            return crate::lp_data::highs_model_utils::highs_status_from_highs_model_status(solver.model_status_);
+        }
+    }
+    finish_mip_without_point(solver, options, status, empty_bound, (0, 0))
+}
+
+fn finish_mip_without_point(
+    solver: &mut HighsMipSolverObject,
+    options: &mut HighsOptions,
+    status: HighsModelStatus,
+    minimization_bound: f64,
+    (nodes, pivots): (i64, u64),
+) -> HighsStatus {
+    solver.solution_.clear();
+    options.primal_feasibility_tolerance = options.mip_feasibility_tolerance;
+    crate::lp_data::highs_solution::get_lp_kkt_failures(
+        options, solver.lp_, solver.solution_, &HighsBasis::default(), solver.highs_info_, None, false,
+    );
+    let maximize = solver.lp_.sense_ == crate::lp_data::hconst::ObjSense::Maximize;
+    let info = &mut solver.highs_info_;
+    info.objective_function_value = f64::INFINITY;
+    info.mip_dual_bound = if maximize { -minimization_bound } else { minimization_bound };
+    info.mip_gap = if maximize { f64::NAN } else { f64::INFINITY };
+    info.mip_node_count = nodes;
+    info.simplex_iteration_count = HighsInt::try_from(pivots).unwrap_or(-1);
+    info.primal_dual_integral = 0.0;
+    info.valid = true;
+    solver.model_status_ = status;
+    crate::lp_data::highs_model_utils::highs_status_from_highs_model_status(status)
+}
+
+fn finish_mip_with_optimum(
     model: &HighsLp,
     options: &mut HighsOptions,
     solution: &mut HighsSolution,

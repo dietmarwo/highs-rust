@@ -1,9 +1,12 @@
 mod doubleton;
 pub(crate) mod h_presolve;
 pub mod highs_postsolve_stack;
+pub(crate) mod highs_symmetry;
 pub mod icrash;
 mod icrash_util;
 mod initial_rows;
 pub(crate) mod initial_sweep;
 mod matrix;
+pub mod mip_enumeration;
+mod mip_scaling;
 mod substitution;

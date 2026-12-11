@@ -1,8 +1,10 @@
-//! Continuous doubleton equality reduction and basis recovery from HiGHS
+//! Doubleton equality reduction and basis recovery from HiGHS
 //! v1.16.1 HPresolve.cpp and HighsPostsolveStack.cpp (MIT).
 
 use super::initial_sweep::{retain, rule_enabled, Reduction};
-use crate::lp_data::hconst::{HighsBasisStatus as Basis, K_PRESOLVE_RULE_DOUBLETON_EQUATION};
+use crate::lp_data::hconst::{
+    HighsBasisStatus as Basis, HighsVarType, K_PRESOLVE_RULE_DOUBLETON_EQUATION,
+};
 use crate::lp_data::highs_lp::HighsLp;
 use crate::lp_data::highs_options::HighsOptions;
 use crate::lp_data::hstruct::{HighsBasis, HighsSolution};
@@ -27,6 +29,8 @@ pub(crate) struct Doubleton {
 }
 
 impl Doubleton {
+    pub(super) const ROWLESS: usize = usize::MAX;
+
     pub(super) fn undo(
         &self,
         options: &HighsOptions,
@@ -49,7 +53,7 @@ impl Doubleton {
         solution.col_value[subst] = super::highs_postsolve_stack::undo_doubleton_primal(
             rhs, stay_coef, subst_coef, solution.col_value[stay],
         );
-        if !solution.dual_valid {
+        if row == Self::ROWLESS || !solution.dual_valid {
             return;
         }
 
@@ -203,6 +207,7 @@ pub(super) struct Projection {
     pub stay: Term,
     pub offset: f64,
     pub scale: f64,
+    pub rhs: f64,
     pub new_lower: f64,
     pub new_upper: f64,
     pub lower_tightened: bool,
@@ -212,8 +217,18 @@ pub(super) struct Projection {
 /// The two terms in HPresolve's row-tree order. Degree and magnitude select the
 /// substituted column, and the splay root breaks ties in column degree one.
 pub(super) fn project(root: Term, child: Term, rhs: f64, tolerance: f64) -> Option<Projection> {
+    let (subst, stay) = if prefer_continuous_root(root, child) {
+        (root, child)
+    } else {
+        (child, root)
+    };
+    project_selected(subst, stay, rhs, tolerance, false)
+        .filter(|plan| plan.new_lower <= plan.new_upper)
+}
+
+fn prefer_continuous_root(root: Term, child: Term) -> bool {
     let (a, b) = (root.value.abs(), child.value.abs());
-    let root_first = if root.size == 1 {
+    if root.size == 1 {
         true
     } else if child.size == 1 {
         false
@@ -221,12 +236,73 @@ pub(super) fn project(root: Term, child: Term, rhs: f64, tolerance: f64) -> Opti
         root.size < child.size
     } else {
         a > b
+    }
+}
+
+pub(super) enum MipProjection {
+    Substitute(Projection),
+    Keep,
+    Infeasible,
+    Unsupported,
+}
+
+pub(super) fn project_mip(
+    root: Term,
+    child: Term,
+    mut rhs: f64,
+    integrality: &[HighsVarType],
+    options: &HighsOptions,
+) -> MipProjection {
+    let small = options.small_matrix_value;
+    let tolerance = options.mip_feasibility_tolerance;
+    let integer = |term: Term| integrality[term.col] == HighsVarType::Integer;
+    let root_first = match (integer(root), integer(child)) {
+        (true, true) => {
+            let (a, b) = (root.value.abs(), child.value.abs());
+            if a < b - small {
+                true
+            } else if b < a - small {
+                false
+            } else {
+                root.size < child.size
+            }
+        }
+        (false, true) => true,
+        (true, false) => false,
+        (false, false) => prefer_continuous_root(root, child),
     };
-    let (subst, stay) = if root_first {
+    let (subst, mut stay) = if root_first {
         (root, child)
     } else {
         (child, root)
     };
+    if integer(subst) && integer(stay) {
+        let coefficient = (stay.value / subst.value).round() * subst.value;
+        if (coefficient - stay.value).abs() > small {
+            return MipProjection::Keep;
+        }
+        stay.value = coefficient;
+        let rounded_rhs = (rhs / subst.value).round() * subst.value;
+        if (rhs - rounded_rhs).abs() > tolerance {
+            return MipProjection::Infeasible;
+        }
+        rhs = rounded_rhs;
+    }
+    let integral_stay = integrality[stay.col] != HighsVarType::Continuous;
+    match project_selected(subst, stay, rhs, tolerance, integral_stay) {
+        Some(plan) if plan.new_upper - plan.new_lower < -tolerance => MipProjection::Infeasible,
+        Some(plan) => MipProjection::Substitute(plan),
+        None => MipProjection::Unsupported,
+    }
+}
+
+fn project_selected(
+    subst: Term,
+    stay: Term,
+    rhs: f64,
+    tolerance: f64,
+    integral_stay: bool,
+) -> Option<Projection> {
     let scale = -stay.value / subst.value;
     if scale == 0.0 || !scale.is_finite() {
         return None;
@@ -249,9 +325,21 @@ pub(super) fn project(root: Term, child: Term, rhs: f64, tolerance: f64) -> Opti
     let hi = bound(hi, INF);
     let lower_tightened = lo > stay.lower + tolerance;
     let upper_tightened = hi < stay.upper - tolerance;
-    let new_lower = if lower_tightened { lo } else { stay.lower };
-    let new_upper = if upper_tightened { hi } else { stay.upper };
-    if new_lower > new_upper || !offset.is_finite() {
+    let new_lower = if !lower_tightened {
+        stay.lower
+    } else if integral_stay {
+        (lo - tolerance).ceil()
+    } else {
+        lo
+    };
+    let new_upper = if !upper_tightened {
+        stay.upper
+    } else if integral_stay {
+        (hi + tolerance).floor()
+    } else {
+        hi
+    };
+    if !offset.is_finite() {
         return None;
     }
 
@@ -260,6 +348,7 @@ pub(super) fn project(root: Term, child: Term, rhs: f64, tolerance: f64) -> Opti
         stay,
         offset,
         scale,
+        rhs,
         new_lower,
         new_upper,
         lower_tightened,

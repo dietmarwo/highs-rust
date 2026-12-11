@@ -10,6 +10,13 @@ use crate::util::highs_sparse_matrix::HighsSparseMatrix;
 
 use super::highs_domain_change::{HighsBoundType, HighsDomainChange};
 
+mod conflict_analysis;
+mod conflict_propagation;
+mod cut_propagation;
+mod dual_fix_probing;
+use conflict_propagation::ConflictPropagation;
+use dual_fix_probing::DualFixProbing;
+
 fn u(i: HighsInt) -> usize {
     i as usize
 }
@@ -29,6 +36,7 @@ impl Reason {
     pub const CLIQUE_TABLE: HighsInt = -5;
     pub const CONFLICTING_BOUNDS: HighsInt = -6;
     pub const OBJECTIVE: HighsInt = -7;
+    pub const CUT_ROW_UPPER: HighsInt = 0;
 
     pub const fn branching() -> Self {
         Self {
@@ -53,6 +61,7 @@ impl Reason {
 }
 
 /// Active bounds, model row activities, and rollback from `HighsDomain`.
+#[derive(Clone)]
 pub struct BoundHistory<'a> {
     lower: Vec<f64>,
     upper: Vec<f64>,
@@ -69,6 +78,8 @@ pub struct BoundHistory<'a> {
     infeasible_pos: Option<HighsInt>,
     infeasible_reason: Reason,
     model_rows: Option<ModelRows<'a>>,
+    conflicts: ConflictPropagation,
+    global: bool,
 }
 
 impl<'a> BoundHistory<'a> {
@@ -97,6 +108,8 @@ impl<'a> BoundHistory<'a> {
             infeasible_pos: None,
             infeasible_reason: Reason::unspecified(),
             model_rows: None,
+            conflicts: ConflictPropagation::default(),
+            global: true,
         }
     }
 
@@ -121,6 +134,7 @@ impl<'a> BoundHistory<'a> {
             threshold: vec![0.0; u(model.num_row_)],
             propagate: Vec::with_capacity(u(model.num_row_)),
             flagged: vec![false; u(model.num_row_)],
+            dual_fix: None,
         };
         for row in 0..u(model.num_row_) {
             let span = rows.row_range(row);
@@ -147,6 +161,17 @@ impl<'a> BoundHistory<'a> {
         Some((rows.activity_min[u(row)], rows.activity_max[u(row)]))
     }
 
+    pub fn is_redundant_row(&self, row: HighsInt) -> bool {
+        self.model_rows.as_ref().is_some_and(|rows| {
+            rows.is_lower_redundant(u(row), self.feasibility_tolerance)
+                && rows.is_upper_redundant(u(row), self.feasibility_tolerance)
+        })
+    }
+
+    pub fn is_changed_col(&self, col: HighsInt) -> bool {
+        self.changed_flags[u(col)]
+    }
+
     pub fn infeasibility_reason(&self) -> Option<Reason> {
         self.infeasible_pos.map(|_| self.infeasible_reason)
     }
@@ -169,6 +194,83 @@ impl<'a> BoundHistory<'a> {
 
     pub fn branching_positions(&self) -> &[HighsInt] {
         &self.branch_positions
+    }
+
+    pub fn from_global_domain(global: &Self) -> Self {
+        debug_assert!(!global.infeasible());
+        let mut local = global.clone();
+        local.global = false;
+        local.rebase_history();
+        local
+    }
+
+    pub(super) fn rebase_history(&mut self) {
+        self.lower_pos.fill(-1);
+        self.upper_pos.fill(-1);
+        self.changes.clear();
+        self.reasons.clear();
+        self.previous.clear();
+        self.branch_positions.clear();
+    }
+
+    pub(super) fn is_global(&self) -> bool {
+        self.global
+    }
+
+    /// Compress the stack in insertion order, retaining the branching
+    /// reason of a superseded bound on the same variable and side.
+    pub fn reduced_stack(&self) -> (Vec<HighsDomainChange>, Vec<HighsInt>) {
+        let mut positions: Vec<_> = self.lower_pos.iter().chain(&self.upper_pos)
+            .copied().filter(|&position| position >= 0).collect();
+        positions.sort_unstable();
+        let mut changes = Vec::with_capacity(positions.len());
+        let mut branchings = Vec::with_capacity(self.branch_positions.len());
+        for position in positions {
+            let mut reason = position;
+            while reason >= 0 {
+                if self.reasons[u(reason)].kind == Reason::BRANCHING {
+                    branchings.push(changes.len() as HighsInt);
+                    break;
+                }
+                reason = self.previous[u(reason)].1;
+            }
+            changes.push(self.changes[u(position)]);
+        }
+        (changes, branchings)
+    }
+
+    pub fn install_stack(
+        &mut self,
+        changes: &[HighsDomainChange],
+        branches: &[HighsInt],
+        symmetry: bool,
+        cliques: &super::highs_clique_table::HighsCliqueTable,
+        implications: Option<&super::highs_implications::HighsImplications>,
+    ) {
+        self.backtrack_to_global();
+        let mut branches = branches.iter().copied().peekable();
+        for (i, &change) in changes.iter().enumerate() {
+            let col = u(change.column);
+            let is_branch = branches.peek() == Some(&(i as HighsInt));
+            if is_branch {
+                branches.next();
+            }
+            let (strict, redundant, position) = match change.boundtype {
+                HighsBoundType::Lower => (change.boundval < self.lower[col], change.boundval <= self.lower[col], self.lower_pos[col]),
+                HighsBoundType::Upper => (change.boundval > self.upper[col], change.boundval >= self.upper[col], self.upper_pos[col]),
+            };
+            if redundant && (!is_branch || (!symmetry && (strict || position != -1))) {
+                continue;
+            }
+            let reason = if is_branch { Reason::branching() } else { Reason::unspecified() };
+            self.change_bound_with_implications(change, reason, cliques, implications);
+            if !self.infeasible() {
+                self.propagate_model_rows(cliques, implications);
+            }
+            if self.infeasible() {
+                break;
+            }
+        }
     }
 
     pub fn changed_cols(&self) -> &[HighsInt] {
@@ -206,6 +308,7 @@ impl<'a> BoundHistory<'a> {
         };
         let old_bound = std::mem::replace(bound, boundchg.boundval);
         if old_bound != boundchg.boundval {
+            self.conflicts.update(boundchg, old_bound);
             if self.infeasible_pos.is_none() {
                 if let Some(rows) = &mut self.model_rows {
                     let domain = RowDomain {
@@ -356,6 +459,114 @@ impl<'a> BoundHistory<'a> {
 
     pub fn feasibility_tolerance(&self) -> f64 {
         self.feasibility_tolerance
+    }
+
+    pub(crate) fn compute_min_activity(&self, indices: &[HighsInt], values: &[f64]) -> RowActivity {
+        RowDomain {
+            lower: &self.lower,
+            upper: &self.upper,
+            integrality: self.integrality,
+            feasibility_tolerance: self.feasibility_tolerance,
+            epsilon: 0.0,
+        }
+        .compute_min_activity(indices, values)
+    }
+
+    /// Propagate the objective as an inequality under the improving cutoff.
+    pub(crate) fn propagate_objective_cutoff(
+        &mut self, objective: &super::highs_objective_function::HighsObjectiveFunction,
+        cutoff: f64, epsilon: f64, cliques: &super::highs_clique_table::HighsCliqueTable,
+        implications: Option<&super::highs_implications::HighsImplications>,
+    ) {
+        if !cutoff.is_finite() || self.infeasible() {
+            return;
+        }
+        let reason = Reason { kind: Reason::OBJECTIVE, index: 0 };
+        let columns = objective.columns();
+        let costs = objective.costs();
+        loop {
+            let activity = self.compute_min_activity(columns, costs);
+            if activity.num_infinite > 1 {
+                return;
+            }
+            let capacity = cutoff - activity.finite;
+            let mut threshold = -self.feasibility_tolerance;
+            for (&column, &cost) in columns.iter().zip(costs) {
+                let col = u(column);
+                threshold = max(threshold, cost.abs() * bound_range(
+                    self.upper[col], self.lower[col], self.feasibility_tolerance, self.integrality[col],
+                ));
+            }
+            if capacity > threshold {
+                return;
+            }
+            if activity.num_infinite == 0 && capacity < 0.0 {
+                self.mark_infeasible(reason);
+                return;
+            }
+            let initial = self.changes.len();
+            for (&column, &cost) in columns.iter().zip(costs) {
+                let col = u(column);
+                let contribution = activity_contribution_min(cost, self.lower[col], self.upper[col]);
+                if activity.num_infinite == 1 && contribution != -K_HIGHS_INF {
+                    continue;
+                }
+                let implied = if activity.num_infinite == 1 { capacity / cost }
+                    else { (capacity + contribution) / cost };
+                if implied.abs() * K_HIGHS_TINY > self.feasibility_tolerance {
+                    continue;
+                }
+                let rows = RowDomain {
+                    lower: &self.lower, upper: &self.upper, integrality: self.integrality,
+                    feasibility_tolerance: self.feasibility_tolerance, epsilon,
+                };
+                let (boundtype, (boundval, accepted)) = if cost > 0.0 {
+                    (HighsBoundType::Upper, rows.adjusted_ub(column, implied))
+                } else {
+                    (HighsBoundType::Lower, rows.adjusted_lb(column, implied))
+                };
+                if accepted {
+                    self.change_bound_with_implications(
+                        HighsDomainChange { column, boundtype, boundval }, reason, cliques, implications,
+                    );
+                }
+                if self.infeasible() || activity.num_infinite == 1 {
+                    return;
+                }
+            }
+            if self.changes.len() == initial {
+                return;
+            }
+        }
+    }
+
+    pub fn tighten_coefficients(&self, columns: &[HighsInt], values: &mut [f64], rhs: &mut f64) {
+        let mut maximum = HighsCDouble::default();
+        for (&col, &value) in columns.iter().zip(values.iter()) {
+            let bound = if value > 0.0 { self.upper[u(col)] } else { self.lower[u(col)] };
+            if !bound.is_finite() {
+                return;
+            }
+            maximum += HighsCDouble::from(bound) * value;
+        }
+        let coefficient_bound = maximum - *rhs;
+        if coefficient_bound <= self.feasibility_tolerance {
+            return;
+        }
+        let mut upper = HighsCDouble::from(*rhs);
+        for (&col, value) in columns.iter().zip(values.iter_mut()) {
+            if self.variable_type(col) == HighsVarType::Continuous {
+                continue;
+            }
+            if *value > coefficient_bound {
+                upper -= (*value - coefficient_bound) * self.upper[u(col)];
+                *value = f64::from(coefficient_bound);
+            } else if *value < -coefficient_bound {
+                upper += (-*value - coefficient_bound) * self.lower[u(col)];
+                *value = -f64::from(coefficient_bound);
+            }
+        }
+        *rhs = upper.into();
     }
 
     pub fn change_bound_with_implications(
@@ -526,7 +737,12 @@ impl<'a> BoundHistory<'a> {
         implications: Option<&super::highs_implications::HighsImplications>,
     ) -> bool {
         let mut propagated = false;
-        while self.propagate_model_rows_batch(cliques, implications) {
+        loop {
+            let rows_propagated = self.propagate_model_rows_batch(cliques, implications);
+            let dual_propagated = self.propagate_dual_fixes(cliques, implications);
+            if !rows_propagated && !dual_propagated {
+                break;
+            }
             propagated = true;
         }
         propagated
@@ -850,6 +1066,7 @@ fn bound_range(upper: f64, lower: f64, tol: f64, kind: HighsVarType) -> f64 {
         }
 }
 
+#[derive(Clone)]
 struct ModelRows<'a> {
     model: &'a HighsLp,
     matrix: HighsSparseMatrix,
@@ -859,6 +1076,7 @@ struct ModelRows<'a> {
     threshold: Vec<f64>,
     propagate: Vec<usize>,
     flagged: Vec<bool>,
+    dual_fix: Option<DualFixProbing>,
 }
 
 impl ModelRows<'_> {
@@ -942,11 +1160,16 @@ impl ModelRows<'_> {
             };
             let delta = compute_delta(coef, old, new, inf, &mut activity.num_infinite);
             activity.finite += delta;
+            let tighter = if lower_change { new > old } else { new < old };
+            if tighter && self.dual_fix.is_some() {
+                self.track_redundant_side(row, !is_min, tol);
+            }
             if (is_min && delta <= 0.0) || (!is_min && delta >= 0.0) {
                 self.update_threshold(row, col, coef, domain);
                 continue;
             }
 
+            let activity = if is_min { self.activity_min[row] } else { self.activity_max[row] };
             let side = if is_min {
                 self.model.row_upper_[row]
             } else {

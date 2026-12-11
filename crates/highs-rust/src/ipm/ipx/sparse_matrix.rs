@@ -59,6 +59,10 @@ impl SparseMatrix {
         &self.csc
     }
 
+    pub(super) fn into_csc(self) -> TriangularCsc {
+        self.csc
+    }
+
     pub fn column_count(&self) -> usize {
         self.csc.start.len() - 1
     }

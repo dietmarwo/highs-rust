@@ -38,21 +38,28 @@ impl RowScan<'_> {
                 continue;
             };
             let mut targets = Vec::new();
+            let equation_has_integer = self.sparsify_has_integer(equation);
             // The reference checks the second sparsest column too. Its
             // coefficient lookups splay the target row even on rejected rows.
             for (pivot, other) in [(first, None), (second, Some(first))] {
+                if other.is_some() && self.mip && self.integrality[first] == HighsVarType::Integer
+                    && self.col_upper[first] - self.col_lower[first] >= 1.5
+                {
+                    continue;
+                }
                 let candidates: Vec<_> = self
                     .matrix
                     .column(pivot)
                     .map(|p| self.matrix.entry(p))
                     .collect();
                 for (row, _, value) in candidates {
-                    if row == equation
+                    let needs_no_fill = self.mip && !equation_has_integer && self.sparsify_has_integer(row);
+                    if row == equation || (other.is_some() && needs_no_fill)
                         || other.is_some_and(|col| self.matrix.find(row, col).is_some())
                     {
                         continue;
                     }
-                    let misses = usize::from(other.is_none());
+                    let misses = usize::from(other.is_none() && !needs_no_fill);
                     if let Some(scale) =
                         self.cancellation_scale(row, pivot, value, &entries, misses)
                     {
@@ -91,6 +98,12 @@ impl RowScan<'_> {
         Visit::Continue
     }
 
+    fn sparsify_has_integer(&self, row: usize) -> bool {
+        self.mip && self.matrix.row_preorder(row).any(|entry| {
+            self.integrality[entry.index as usize] == HighsVarType::Integer
+        })
+    }
+
     fn sparsify_singletons(&mut self, stop: &impl Fn(usize) -> bool) -> Visit {
         let result = self.drain_singletons(stop, false);
         if result != Visit::Continue {
@@ -107,7 +120,7 @@ impl RowScan<'_> {
         equation: &[SliceNonzero],
         max_misses: usize,
     ) -> Option<f64> {
-        let min_nonzero = self.options.primal_feasibility_tolerance.sqrt();
+        let min_nonzero = self.primal_tolerance().sqrt();
         let small = self.options.small_matrix_value;
         let mut scales = BTreeMap::<u64, (f64, isize)>::new();
         let mut misses = 0;
@@ -118,6 +131,11 @@ impl RowScan<'_> {
             } else if let Some(slot) = self.matrix.find(row, col) {
                 self.matrix.entry(slot).2
             } else {
+                if self.mip && self.integrality[col] == HighsVarType::Integer
+                    && self.col_upper[col] - self.col_lower[col] > 1.5
+                {
+                    return None;
+                }
                 misses += 1;
                 if misses > max_misses {
                     return None;

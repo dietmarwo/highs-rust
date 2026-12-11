@@ -69,6 +69,36 @@ review:
   in place of tagged pointers), so its merge rule is written differently
   from the C++; it needs its own iteration-order gate in 9b.
 
+**Serial MIP checkpoint (11 December 2026).** The quiet, single-threaded
+MIP entry point now runs presolve, root and tree through the regular solver
+API. The opt-in LP-IP-craft adapter checks lifted solutions on the original
+model with the requested tolerances. It accepts checked MIP starts, reports
+the numerical best bound, and shares time and cancellation with nested
+solves.
+
+The presolved MPS matches the pinned reference on 65 of the 71 frozen MIP
+inputs. The supportcase4 reduced model has 1,112 columns. The acc-tight5
+reduction-cap replay matches through cap 736. The next probing round produces
+different clique extensions. Objective reformulation for Fourier–Motzkin,
+its dual and basis recovery, and nondefault probing lifting are open.
+
+Both integer widths pass the admitted weighted IPX crash-basis and centring
+replays. The serial root schedules the centre, snapshots the branching
+point, and runs implication, clique, tableau, path, mod-k and scheduling
+separation. The search reuses the simplex basis, propagates global cut rows,
+learns watched conflicts, and constructs tableau cuts from global bounds at
+queued subroots. An improved incumbent can activate saved root reduced-cost
+bounds across the frontier. Restricted RENS and RINS, a bounded root restart,
+and certified binary twin ordering run with the broader profile. The
+remaining exact trace differences include the general symmetry engine,
+restart state transfer, conflict reasons and recursive search behavior.
+
+The complete controlled MIPLIB 2017 run has 38 repeat-stable verified Rust
+proofs versus 41 in pinned HiGHS. Its capped shifted time ratio is 1.131.
+On MIPLIB 3 both have seven proofs and the ratio is 0.856. The controlled run
+returned no Rust incumbent rejected by the frozen checker. The broader
+profile and exact serial root and tree still require qualification.
+
 ## 3. Method: what stays and what is added
 
 Unchanged: translate literally; write the gate with the port; generated programs with arguments that are wrong on purpose; both integer widths; mutation check per stage; every panic classified; every upstream finding verified on the unmodified reference; logs per phase.
