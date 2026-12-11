@@ -3,6 +3,8 @@
 use super::*;
 use crate::mip::highs_clique_table::CliqueVar;
 use crate::util::highs_hash::HighsHashHelpers;
+use crate::cxx::printf::Arg;
+use crate::lp_data::hconst::HighsLogType;
 
 #[derive(Default)]
 struct RequiredRows {
@@ -66,13 +68,14 @@ impl RowScan<'_> {
         ordered.sort_unstable();
         let mut work = Work::default();
         let work_base = (self.col_sizes.iter().sum::<usize>() as u64 * 10).max(10_000_000);
+        let limit = |work: &Work| work_base + 10_000 * (work.fixes + work.tightenings);
         let mut start = 0;
-        while start < ordered.len() {
+        'groups: while start < ordered.len() {
             let key = ordered[start].0;
             let end = start + ordered[start..].partition_point(|entry| entry.0 == key);
             for &(_, col, direction) in &ordered[start..end] {
-                if work.units > work_base + 10_000 * (work.fixes + work.tightenings) {
-                    return Visit::Continue;
+                if work.units > limit(&work) {
+                    break 'groups;
                 }
                 if self.deleted_cols[col] {
                     continue;
@@ -192,6 +195,19 @@ impl RowScan<'_> {
             }
             start = end;
         }
+        let reached = work.units > limit(&work);
+        crate::io::highs_io::highs_log_dev(
+            &self.options.log_options,
+            HighsLogType::Info,
+            "Dominated columns: fixed %d columns, strengthened %d bounds, used %lld of %lld work units%s\n",
+            &[
+                Arg::I(work.fixes as i64),
+                Arg::I(work.tightenings as i64),
+                Arg::I(work.units as i64),
+                Arg::I(limit(&work) as i64),
+                Arg::S(if reached { b" (limit reached)" } else { b"" }),
+            ],
+        );
         Visit::Continue
     }
 

@@ -732,6 +732,9 @@ fn live_entry_point_reports_root_proof_in_both_objective_senses() {
         let mut highs = Highs::new();
         assert_eq!(highs.set_option_value_bool("output_flag", false), Call::Ok);
         assert_eq!(highs.set_option_value_int("threads", 1), Call::Ok);
+        // The root closures run only with the serial backend enabled: on
+        // other models they do not yet match the reference.
+        assert_eq!(highs.set_option_value_bool("rust_serial_mip", true), Call::Ok);
         assert_eq!(highs.set_option_value_string("presolve", if presolve { "on" } else { "off" }), Call::Ok);
         assert_eq!(highs.set_option_value_string("mip_lp_solver", "simplex"), Call::Ok);
         match limit {

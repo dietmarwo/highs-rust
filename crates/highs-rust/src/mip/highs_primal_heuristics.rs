@@ -580,6 +580,7 @@ fn solve_restricted_mip(
     options.mip_heuristic_run_rins = false;
     options.mip_heuristic_run_root_reduced_cost = false;
     let mut solver = Highs::new();
+    solver.rust_serial_mip_ = true;
     solver.mip_subproblem_ = true;
     solver.pass_options(&options);
     solver.set_option_value_bool("output_flag", false);

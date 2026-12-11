@@ -550,7 +550,13 @@ impl Highs {
 
     /// `setOptionValue(option, const bool value)`.
     /// `rust_node_reoptimization` enables the Rust LP embedding extension.
+    /// `rust_serial_mip` enables the serial MIP backend, which does not yet
+    /// replay the reference's search (port-only, off by default).
     pub fn set_option_value_bool(&mut self, option: &str, value: bool) -> HighsStatus {
+        if option == "rust_serial_mip" {
+            self.rust_serial_mip_ = value;
+            return HighsStatus::Ok;
+        }
         if option == "rust_node_reoptimization" {
             self.rust_node_reoptimization_ = value;
             self.assessed_node_matrix_ = None;
@@ -648,6 +654,7 @@ impl Highs {
     /// `resetOptions()`.
     pub fn reset_options(&mut self) -> HighsStatus {
         self.rust_node_reoptimization_ = false;
+        self.rust_serial_mip_ = false;
         self.mip_incumbent_tolerances_ = None;
         self.assessed_node_matrix_ = None;
         self.ekk_instance_.clear_node_bases();
@@ -724,6 +731,15 @@ impl Highs {
 
     /// `getBoolOptionValues(option, current_value, default_value)`.
     pub fn get_bool_option_values(&self, option: &str, current_value: Option<&mut bool>, default_value: Option<&mut bool>) -> HighsStatus {
+        if option == "rust_serial_mip" {
+            if let Some(value) = current_value {
+                *value = self.rust_serial_mip_;
+            }
+            if let Some(value) = default_value {
+                *value = false;
+            }
+            return HighsStatus::Ok;
+        }
         if option == "rust_node_reoptimization" {
             if let Some(value) = current_value {
                 *value = self.rust_node_reoptimization_;
@@ -5449,6 +5465,17 @@ impl Highs {
         // Presolve.
         let presolve_return_status;
         if self.model_.lp_.is_mip() && !force_lp_presolve {
+            // The MIP passes do not print the reference's developer summaries
+            // (probing, enumeration, coefficient strengthening).
+            let dev_log = {
+                let o = opt_rc.borrow();
+                o.log_options.output_flag() && o.log_options.log_dev_level() > 0
+            };
+            if dev_log && !self.rust_serial_mip_ {
+                ub::not_ported("HighsMipSolver::runMipPresolve developer log (Phase 11)");
+                self.presolve_.presolve_status_ = HighsPresolveStatus::NullError;
+                return HighsPresolveStatus::NullError;
+            }
             let timer = &self.timer_;
             let mip_start = timer.borrow().read(0);
             presolve_return_status = crate::presolve::h_presolve::presolve_mip(
@@ -5984,7 +6011,7 @@ impl Highs {
 
         // Solve the MIP
         let return_status = solve_mip_with_context(
-            &mut solver_object, message, self.mip_subproblem_, self.mip_incumbent_tolerances_,
+            &mut solver_object, message, self.rust_serial_mip_, self.mip_subproblem_, self.mip_incumbent_tolerances_,
         );
         // Extract the model status
         let model_status = solver_object.model_status_;

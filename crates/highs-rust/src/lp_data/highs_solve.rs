@@ -1284,11 +1284,11 @@ pub fn check_optimality(solver_type: &str, options: &HighsOptions, info: &HighsI
 ///
 /// Domain (asserted): the matrix is not row-wise.
 pub fn solve_mip(solver_object: &mut HighsMipSolverObject, message: &str) -> HighsStatus {
-    solve_mip_with_context(solver_object, message, false, None)
+    solve_mip_with_context(solver_object, message, false, false, None)
 }
 
 pub(crate) fn solve_mip_with_context(
-    solver_object: &mut HighsMipSolverObject, _message: &str, subproblem: bool,
+    solver_object: &mut HighsMipSolverObject, _message: &str, serial: bool, subproblem: bool,
     incumbent_tolerances: Option<(f64, f64)>,
 ) -> HighsStatus {
     let options_rc = solver_object.options_.clone();
@@ -1328,7 +1328,9 @@ pub(crate) fn solve_mip_with_context(
     // the reference's MIP progress log or improving-solution file.
     let (supported_output, controlled) = {
         let options = options_rc.borrow();
-        let controlled = controlled_serial_mip(&options);
+        // The serial search does not yet replay the reference's tree, so it
+        // runs only when the port-only option `rust_serial_mip` asks for it.
+        let controlled = serial && controlled_serial_mip(&options);
         let detailed = options.log_options.log_dev_level()
             >= crate::io::highs_io::K_HIGHS_LOG_DEV_LEVEL_DETAILED;
         (options.mip_improving_solution_file.is_empty()
@@ -1404,10 +1406,13 @@ pub(crate) fn solve_mip_with_context(
         let mut work = (0, 0);
         let proven = if status == HighsPresolveStatus::ReducedToEmpty && data.reduced_lp_.num_row_ == 0 {
             true
-        } else if simplex_root
+        } else if serial
+            && simplex_root
             && matches!(status, HighsPresolveStatus::NotReduced | HighsPresolveStatus::Reduced)
             && data.reduced_lp_.num_col_ > 0
         {
+            // Root and tree closures (and the serial search) differ from the
+            // reference on some models, so they also need `rust_serial_mip`.
             use crate::mip::highs_lp_relaxation::LpStatus;
             use crate::mip::highs_feasibility_jump::FeasibilityJumpResult;
             use crate::mip::highs_mip_solver_data::RootRelaxation;

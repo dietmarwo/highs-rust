@@ -672,6 +672,7 @@ impl<'a> RootRelaxation<'a> {
         model.integrality_.clone_from(&self.model.integrality_);
         model.offset_ = 0.0;
         let mut solver = Highs::new();
+        solver.rust_serial_mip_ = true;
         let mut options = options.clone();
         options.mip_allow_restart = false;
         options.presolve_reduction_limit = options.restart_presolve_reduction_limit;

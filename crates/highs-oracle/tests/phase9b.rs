@@ -894,4 +894,118 @@ fn mip_routes_outside_the_admitted_domain_report_not_ported() {
     assert_eq!(cold.set_option_value_int("threads", 1), Call::Ok);
     assert_ne!(cold.pass_model_lp(model), Call::Error);
     assert_eq!(guarded(AssertUnwindSafe(|| cold.run())).ok(), Some(Call::Ok));
+    // A MIP presolve the port cannot complete (here a developer rule test)
+    // reports the remaining passes as not ported.
+    let mut highs = Highs::new();
+    assert_eq!(highs.set_option_value_bool("output_flag", false), Call::Ok);
+    assert_eq!(highs.set_option_value_int("threads", 1), Call::Ok);
+    assert_eq!(highs.set_option_value_int("presolve_rule_test", 1), Call::Ok);
+    assert_ne!(highs.read_model(instances.join("egout.mps").to_str().unwrap()), Call::Error);
+    not_ported(guarded(AssertUnwindSafe(|| highs.presolve())), "remaining passes");
+    // The MIP passes do not print the reference's developer summaries, so
+    // the public MIP presolve refuses developer logging unless the serial
+    // backend is enabled.
+    for serial in [false, true] {
+        let mut highs = Highs::new();
+        assert_eq!(highs.set_option_value_bool("log_to_console", false), Call::Ok);
+        assert_eq!(highs.set_option_value_int("log_dev_level", 1), Call::Ok);
+        assert_eq!(highs.set_option_value_int("threads", 1), Call::Ok);
+        assert_eq!(highs.set_option_value_bool("rust_serial_mip", serial), Call::Ok);
+        assert_ne!(highs.read_model(instances.join("egout.mps").to_str().unwrap()), Call::Error);
+        let result = guarded(AssertUnwindSafe(|| highs.presolve()));
+        if serial {
+            assert_eq!(result.ok(), Some(Call::Ok));
+        } else {
+            not_ported(result, "developer log");
+        }
+    }
+    // A MIP that presolve reduces to empty, started from a feasible
+    // solution: the start is handled by the serial backend only.
+    for serial in [false, true] {
+        let mut empty = Highs::new();
+        assert_eq!(empty.set_option_value_bool("output_flag", false), Call::Ok);
+        assert_eq!(empty.set_option_value_int("threads", 1), Call::Ok);
+        assert_eq!(empty.set_option_value_string("mip_lp_solver", "simplex"), Call::Ok);
+        assert_eq!(empty.set_option_value_double("mip_rel_gap", 0.0), Call::Ok);
+        assert_eq!(empty.set_option_value_double("mip_abs_gap", 0.0), Call::Ok);
+        assert_eq!(empty.set_option_value_bool("rust_serial_mip", serial), Call::Ok);
+        let mut lp = highs_rust::lp_data::highs_lp::HighsLp::default();
+        lp.num_col_ = 2;
+        lp.num_row_ = 1;
+        lp.col_cost_ = vec![1.0, 1.0];
+        lp.col_lower_ = vec![0.0; 2];
+        lp.col_upper_ = vec![3.0; 2];
+        lp.integrality_ = vec![highs_rust::lp_data::hconst::HighsVarType::Integer; 2];
+        lp.row_lower_ = vec![1.0];
+        lp.row_upper_ = vec![2.0];
+        lp.set_matrix_dimensions();
+        lp.a_matrix_.start_ = vec![0, 1, 1];
+        lp.a_matrix_.index_ = vec![0];
+        lp.a_matrix_.value_ = vec![1.0];
+        assert_ne!(empty.pass_model_lp(lp), Call::Error);
+        let mut start = highs_rust::lp_data::hstruct::HighsSolution::default();
+        start.col_value = vec![2.0, 1.0];
+        assert_ne!(empty.set_solution(&start), Call::Error);
+        let result = guarded(AssertUnwindSafe(|| empty.run()));
+        if serial {
+            assert_eq!(result.ok(), Some(Call::Ok));
+        } else {
+            not_ported(result, "HighsMipSolver (Phase 11)");
+        }
+    }
+    // A MIP the root closures prove (presolve off): without the opt-in it
+    // reports "not ported" like any other MIP that is not reduced to empty.
+    for serial in [false, true] {
+        let mut root = Highs::new();
+        assert_eq!(root.set_option_value_bool("output_flag", false), Call::Ok);
+        assert_eq!(root.set_option_value_int("threads", 1), Call::Ok);
+        assert_eq!(root.set_option_value_string("presolve", "off"), Call::Ok);
+        assert_eq!(root.set_option_value_string("mip_lp_solver", "simplex"), Call::Ok);
+        assert_eq!(root.set_option_value_bool("rust_serial_mip", serial), Call::Ok);
+        let mut knapsack = highs_rust::lp_data::highs_lp::HighsLp::default();
+        knapsack.num_col_ = 2;
+        knapsack.num_row_ = 1;
+        knapsack.col_cost_ = vec![-3.0, -5.0];
+        knapsack.col_lower_ = vec![0.0; 2];
+        knapsack.col_upper_ = vec![1.0; 2];
+        knapsack.integrality_ = vec![highs_rust::lp_data::hconst::HighsVarType::Integer; 2];
+        knapsack.row_lower_ = vec![f64::NEG_INFINITY];
+        knapsack.row_upper_ = vec![1.75];
+        knapsack.set_matrix_dimensions();
+        knapsack.a_matrix_.start_ = vec![0, 1, 2];
+        knapsack.a_matrix_.index_ = vec![0, 0];
+        knapsack.a_matrix_.value_ = vec![1.0, 1.0];
+        assert_ne!(root.pass_model_lp(knapsack), Call::Error);
+        let result = guarded(AssertUnwindSafe(|| root.run()));
+        if serial {
+            assert_eq!(result.ok(), Some(Call::Ok));
+        } else {
+            not_ported(result, "HighsMipSolver (Phase 11)");
+        }
+    }
+    // A MIP that needs a search: options alone (no gap, no improving
+    // solutions saved) do not select the serial backend, which does not
+    // replay the reference's tree; the port-only option does.
+    for serial in [false, true] {
+        let mut search = Highs::new();
+        assert_eq!(search.set_option_value_bool("output_flag", false), Call::Ok);
+        assert_eq!(search.set_option_value_int("threads", 1), Call::Ok);
+        assert_eq!(search.set_option_value_double("mip_rel_gap", 0.0), Call::Ok);
+        assert_eq!(search.set_option_value_double("mip_abs_gap", 0.0), Call::Ok);
+        assert_eq!(search.set_option_value_bool("rust_serial_mip", serial), Call::Ok);
+        let mut current = !serial;
+        assert_eq!(search.get_bool_option_values("rust_serial_mip", Some(&mut current), None), Call::Ok);
+        assert_eq!(current, serial);
+        assert_ne!(search.read_model(instances.join("flugpl.mps").to_str().unwrap()), Call::Error);
+        let result = guarded(AssertUnwindSafe(|| search.run()));
+        if serial {
+            assert_eq!(result.ok(), Some(Call::Ok));
+            assert_eq!(
+                *search.get_model_status(),
+                highs_rust::lp_data::hconst::HighsModelStatus::Optimal
+            );
+        } else {
+            not_ported(result, "HighsMipSolver (Phase 11)");
+        }
+    }
 }

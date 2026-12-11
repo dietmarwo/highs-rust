@@ -135,7 +135,7 @@ pub(super) fn initial_mip_rows(
     log: &mut [HighsPresolveRuleLog],
     stop: impl Fn(usize) -> bool,
     time_limit_reached: impl Fn() -> bool,
-    report: impl FnOnce(HighsInt, HighsInt, HighsInt),
+    report: impl FnMut(HighsInt, HighsInt, HighsInt, bool),
     inference: Option<&mut Option<crate::mip::highs_mip_solver_data::PresolvedInference>>,
     subproblem: bool,
 ) -> Status {
@@ -328,7 +328,7 @@ impl<'a> RowScan<'a> {
     fn run_mip_prefix(
         &mut self,
         stop: &impl Fn(usize) -> bool,
-        report: impl FnOnce(HighsInt, HighsInt, HighsInt),
+        mut report: impl FnMut(HighsInt, HighsInt, HighsInt, bool),
     ) -> Visit {
         for row in 0..self.rows.len() {
             if !self.deleted_rows[row] {
@@ -354,8 +354,17 @@ impl<'a> RowScan<'a> {
             return result;
         }
         let (rows, cols) = self.live_size();
-        report(rows, cols, self.col_sizes.iter().sum::<usize>() as HighsInt);
-        self.main_loop(&rules, stop, &mut |_, _, _, _| {})
+        report(rows, cols, self.col_sizes.iter().sum::<usize>() as HighsInt, false);
+        // The main loop reports as for an LP, and so does the end of
+        // HPresolve::presolve when the model is not empty.
+        let result = self.main_loop(&rules, stop, &mut report);
+        if result == Visit::Continue {
+            let (rows, cols) = self.live_size();
+            if rows != 0 || cols != 0 {
+                report(rows, cols, self.col_sizes.iter().sum::<usize>() as HighsInt, true);
+            }
+        }
+        result
     }
 
     fn run(

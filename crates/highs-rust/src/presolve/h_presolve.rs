@@ -65,6 +65,8 @@ pub(crate) fn presolve_mip(
         report_size(lp, options, presolve_start);
     }
     let initial_size = lp.num_col_ + lp.num_row_;
+    let last_size = std::cell::Cell::new(initial_size);
+    let last_time = std::cell::Cell::new(presolve_start);
 
     let mut columns: Vec<_> = (0..lp.num_col_).collect();
     let mut rows = (0..lp.num_row_).collect();
@@ -102,13 +104,19 @@ pub(crate) fn presolve_mip(
         initial_mip_rows(
             lp, options, &mut columns, &mut rows, &mut reductions, &mut log, stop,
             || options.time_limit.is_finite() && read_clock() > options.time_limit,
-            |rows, cols, nnz| {
+            |rows, cols, nnz, final_report| {
+                // The main loop's report: against the last reported size and
+                // time, and unconditionally at the end.
                 if log_options.output_flag() {
-                    let elapsed = read_clock();
-                    if ((rows + cols) as f64) < 0.85 * initial_size as f64
-                        || elapsed > presolve_start + 10.0
+                    let now = read_clock();
+                    let size = rows + cols;
+                    if final_report
+                        || (size as f64) < 0.85 * last_size.get() as f64
+                        || now > last_time.get() + 10.0
                     {
-                        report_dimensions(options, rows, cols, nnz, elapsed);
+                        report_dimensions(options, rows, cols, nnz, now);
+                        last_size.set(size);
+                        last_time.set(now);
                     }
                 }
             },

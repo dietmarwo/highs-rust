@@ -70,8 +70,9 @@ review:
   from the C++; it needs its own iteration-order gate in 9b.
 
 **Serial MIP checkpoint (11 December 2026).** The quiet, single-threaded
-MIP entry point now runs presolve, root and tree through the regular solver
-API. The opt-in LP-IP-craft adapter checks lifted solutions on the original
+MIP entry point can run presolve, root and tree through the regular solver
+API when the port-only option `rust_serial_mip` is on (see the review note
+below). The opt-in LP-IP-craft adapter checks lifted solutions on the original
 model with the requested tolerances. It accepts checked MIP starts, reports
 the numerical best bound, and shares time and cancellation with nested
 solves.
@@ -98,6 +99,33 @@ proofs versus 41 in pinned HiGHS. Its capped shifted time ratio is 1.131.
 On MIPLIB 3 both have seven proofs and the ratio is 0.856. The controlled run
 returned no Rust incumbent rejected by the frozen checker. The broader
 profile and exact serial root and tree still require qualification.
+
+**Review of the serial MIP checkpoint (11 December 2026).** Merged with
+the integer-domain branching fallback; the probing-credit follow-up is
+filed in `docs/checkpoints/serial-mip-2026-12-11/` and not applied, since
+it regresses `decomp2` end to end. Review changes:
+
+- The serial search and the root and tree closures do not replay the
+  reference: on `check/instances` the closures returned different
+  solutions on four models and an error on one, with default options. They
+  now need `rust_serial_mip`; without it a MIP that needs a search reports
+  "not ported", as before the checkpoint. Options alone (`mip_rel_gap = 0`
+  and so on) no longer select the backend.
+- MIP presolve reports progress as the main loop of `HPresolve::presolve`
+  does, and logs the dominated-columns summary. Its probing, enumeration
+  and coefficient-strengthening summaries are not ported, so with
+  developer logging on the public MIP presolve reports "not ported"
+  (unless `rust_serial_mip` is on).
+- Known divergences of the written presolved model: `3768` (two finite
+  implied upper bounds kept) and `issue-3634` (row `r24` scaled
+  differently, one column more removed) in `check/instances`, and the six
+  frozen MIPLIB inputs of the checkpoint log (`acc-tight5`, `decomp2`,
+  `neos-932721`, `physiciansched6-2`, `piperout-08`, `hanoi5` in entry
+  order). The dominated-columns work count differs on three inputs.
+- The admission test checks the opt-in in both directions (a MIP the root
+  closures prove, and a MIP reduced to empty with a start solution). Five
+  stale patterns in `tools/mutants.py` were repaired; the new mutants
+  `P9-M44` and `P11-M03` to `P11-M05` are killed.
 
 ## 3. Method: what stays and what is added
 
