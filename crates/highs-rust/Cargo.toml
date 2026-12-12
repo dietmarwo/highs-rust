@@ -11,6 +11,8 @@ keywords = ["optimization", "linear-programming", "simplex", "highs", "solver"]
 categories = ["mathematics", "science"]
 
 [features]
+# Optional observer used by the standalone structure-aware start driver.
+structure-trace = []
 # Mirrors the HIGHSINT64 CMake option of the original: HighsInt becomes i64.
 highsint64 = []
 # Mirrors the ZLIB CMake option: compressed input through zstr (Phase 4).

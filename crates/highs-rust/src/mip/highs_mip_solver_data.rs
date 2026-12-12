@@ -35,6 +35,8 @@ use crate::lp_data::highs_options::HighsOptions;
 use crate::lp_data::highs_status::HighsStatus;
 use crate::lp_data::hstruct::HighsSolution;
 use crate::presolve::highs_symmetry::SymmetryGraph;
+#[cfg(feature = "structure-trace")]
+use crate::study_trace::{mip_event, Event};
 use crate::util::highs_cdouble::HighsCDouble;
 use crate::util::highs_int::HighsInt;
 use crate::util::highs_random::HighsRandom;
@@ -88,7 +90,7 @@ mod restart_tests {
         let mut incumbent = SerialIncumbent {
             objective: &objective, model: LpResolveModel::new(&lp, &root.domain),
             tolerance: root.domain.feasibility_tolerance(), epsilon: root.epsilon, value: f64::INFINITY,
-            point: Vec::new(), accept: |_: &[f64], value: f64, _: f64| Some(value),
+            point: Vec::new(), accept: |_: &[f64], value: f64, _: f64, _: &str| Some(value),
         };
         assert!(!root.root_restart_rate_reached());
         assert!(root.restart_root(&options, None, &|| 1.0, &mut incumbent, &mut limits, 0).is_none());
@@ -191,12 +193,12 @@ struct SerialIncumbent<'a, 'model, F> {
     accept: F,
 }
 
-impl<F: FnMut(&[f64], f64, f64) -> Option<f64>> SerialIncumbent<'_, '_, F> {
-    fn offer(&mut self, point: &[f64], value: f64, limits: &mut NodeLimits) {
+impl<F: FnMut(&[f64], f64, f64, &'static str) -> Option<f64>> SerialIncumbent<'_, '_, F> {
+    fn offer(&mut self, point: &[f64], value: f64, limits: &mut NodeLimits, origin: &'static str) {
         if value >= self.value || !value.is_finite() || !self.model.check_solution(point, self.tolerance) {
             return;
         }
-        let Some(value) = (self.accept)(point, value, self.value) else { return };
+        let Some(value) = (self.accept)(point, value, self.value, origin) else { return };
         self.value = value;
         self.point.clear();
         self.point.extend_from_slice(point);
@@ -208,7 +210,7 @@ impl<F: FnMut(&[f64], f64, f64) -> Option<f64>> SerialIncumbent<'_, '_, F> {
 
     fn offer_rounding(&mut self, rounding: RoundingResult, limits: &mut NodeLimits) -> u64 {
         if let RoundingOutcome::Candidate { point, objective } = rounding.outcome {
-            self.offer(&point, objective, limits);
+            self.offer(&point, objective, limits, "heuristic");
         }
         rounding.simplex_iterations
     }
@@ -512,7 +514,7 @@ impl<'a> RootRelaxation<'a> {
         &mut self, options: &HighsOptions, subproblem: bool, start: Option<&[f64]>,
         interrupt: Option<&std::rc::Rc<dyn Fn() -> bool>>,
         remaining_time: impl Fn() -> f64,
-        accept: impl FnMut(&[f64], f64, f64) -> Option<f64>,
+        accept: impl FnMut(&[f64], f64, f64, &'static str) -> Option<f64>,
     ) -> Result<SerialMipResult, HighsStatus> {
         let symmetry = if options.mip_detect_symmetry && remaining_time() > 0.0 {
             SymmetryGraph::new(self.model, self.epsilon).binary_orders(self.model, || remaining_time() <= 0.0)
@@ -538,16 +540,20 @@ impl<'a> RootRelaxation<'a> {
             lp: f64::INFINITY, cutoff: f64::INFINITY, optimality: f64::INFINITY, heuristic: false,
         };
         if let Some(point) = start.filter(|point| point.len() == self.model.num_col_ as usize) {
-            incumbent.offer(point, self.model_indices.objective(point), &mut limits);
+            incumbent.offer(point, self.model_indices.objective(point), &mut limits, "supplied_start");
         }
         let mut queue = HighsNodeQueue::new(self.model.num_col_ as usize);
         let mut conflict_pool = HighsConflictPool::new(5 * options.mip_pool_age_limit, options.mip_pool_soft_limit);
         let mut heuristic_pivots = 0;
         let mut restart = None;
+        #[cfg(feature = "structure-trace")]
+        mip_event(|| Event::Phase { name: "root_enter", status: None });
         let root_status = self.solve_serial_root(
             options, subproblem, interrupt, child_interrupt, &remaining_time, &queue, &mut conflict_pool, &mut incumbent, &mut limits,
             &mut heuristic_pivots, &mut restart,
         );
+        #[cfg(feature = "structure-trace")]
+        self.study_progress("root_exit", root_status, None);
         if !subproblem {
             self.trace_root(options, "finish", 0, 0, incumbent.value);
         }
@@ -598,6 +604,8 @@ impl<'a> RootRelaxation<'a> {
         search.use_conflict_pool(conflict_pool);
         search.use_root_fixing(std::mem::take(&mut self.reduced_cost_fixing), limits.cutoff);
         let propagation = SerialNodePropagation { global: &self.domain, objective: &objective, epsilon: self.epsilon };
+        #[cfg(feature = "structure-trace")]
+        self.study_progress("tree_enter", root_status, Some(0));
         let node_separation = options.mip_allow_cut_separation_at_nodes.then(|| SerialNodeSeparation {
             tableau: &mut self.tableau,
             domain: BoundHistory::from_global_domain(&self.domain),
@@ -637,7 +645,7 @@ impl<'a> RootRelaxation<'a> {
                     heuristic_pivots += incumbent.offer_rounding(rounding, limits);
                 }
                 incumbent.value < prior
-            }, |point, value, limits| incumbent.borrow_mut().offer(point, value, limits),
+            }, |point, value, limits| incumbent.borrow_mut().offer(point, value, limits, "tree"),
         )?;
         let incumbent = incumbent.into_inner();
         let (status, lower_bound) = match report.stop {
@@ -647,12 +655,22 @@ impl<'a> RootRelaxation<'a> {
             SerialSearchStop::TimeLimit => (HighsModelStatus::TimeLimit, report.lower_bound),
             SerialSearchStop::NeedsBranching => return Err(HighsStatus::Error),
         };
+        #[cfg(feature = "structure-trace")]
+        mip_event(|| Event::Progress {
+            name: "tree_exit",
+            status: crate::lp_data::highs_model_utils::util_model_status_to_string(status),
+            rows: i64::from(self.lp.solver().get_lp().num_row_),
+            columns: i64::from(self.model.num_col_),
+            pivots: self.lp.simplex_iterations + heuristic_pivots,
+            nodes: Some(report.nodes), bound: lower_bound + self.model.offset_,
+            objective: incumbent.value + self.model.offset_,
+        });
         Ok(SerialMipResult { status, lower_bound, nodes: report.nodes, pivots: self.lp.simplex_iterations + heuristic_pivots })
     }
 
     fn restart_root(
         &self, options: &HighsOptions, interrupt: Option<&std::rc::Rc<dyn Fn() -> bool>>,
-        remaining_time: &impl Fn() -> f64, incumbent: &mut SerialIncumbent<'_, 'a, impl FnMut(&[f64], f64, f64) -> Option<f64>>,
+        remaining_time: &impl Fn() -> f64, incumbent: &mut SerialIncumbent<'_, 'a, impl FnMut(&[f64], f64, f64, &'static str) -> Option<f64>>,
         limits: &mut NodeLimits, heuristic_pivots: u64,
     ) -> Option<SerialMipResult> {
         if !options.mip_allow_restart || !self.presolve || options.restart_presolve_reduction_limit == 0 {
@@ -699,7 +717,14 @@ impl<'a> RootRelaxation<'a> {
             return None;
         }
         solver.set_option_value_double("time_limit", time_limit);
-        if solver.run() == HighsStatus::Error {
+        #[cfg(feature = "structure-trace")]
+        mip_event(|| Event::Phase { name: "root_restart_enter", status: None });
+        let child_status = solver.run();
+        #[cfg(feature = "structure-trace")]
+        mip_event(|| Event::Phase { name: "root_restart_exit", status: Some(
+            crate::lp_data::highs_model_utils::util_model_status_to_string(*solver.get_model_status())),
+        });
+        if child_status == HighsStatus::Error {
             return None;
         }
         let info = solver.get_info();
@@ -713,7 +738,7 @@ impl<'a> RootRelaxation<'a> {
         if solution.value_valid {
             let value = self.model_indices.objective(&solution.col_value);
             let improving = value < incumbent.value;
-            incumbent.offer(&solution.col_value, value, limits);
+            incumbent.offer(&solution.col_value, value, limits, "restart");
             if improving && value < incumbent.value {
                 return None;
             }
@@ -751,14 +776,14 @@ impl<'a> RootRelaxation<'a> {
         &mut self, options: &HighsOptions, subproblem: bool, interrupt: Option<&std::rc::Rc<dyn Fn() -> bool>>,
         child_interrupt: Option<HighsCallbackFunctionType>,
         remaining_time: &impl Fn() -> f64, queue: &HighsNodeQueue, conflict_pool: &mut HighsConflictPool,
-        incumbent: &mut SerialIncumbent<'_, 'a, impl FnMut(&[f64], f64, f64) -> Option<f64>>, limits: &mut NodeLimits,
+        incumbent: &mut SerialIncumbent<'_, 'a, impl FnMut(&[f64], f64, f64, &'static str) -> Option<f64>>, limits: &mut NodeLimits,
         heuristic_pivots: &mut u64, restart: &mut Option<SerialMipResult>,
     ) -> LpStatus {
         let mut conflicts = RootConflicts {
             pool: conflict_pool, queue, added: Vec::new(), epsilon: self.epsilon,
             num_integral: self.model_indices.integral_columns().len(),
         };
-        let trivial = self.trivial_heuristics(|_, point, value| incumbent.offer(point, value, limits));
+        let trivial = self.trivial_heuristics(|_, point, value| incumbent.offer(point, value, limits, "heuristic"));
         if trivial == HighsModelStatus::Infeasible {
             return LpStatus::Infeasible;
         }
@@ -768,7 +793,7 @@ impl<'a> RootRelaxation<'a> {
             let start = (!incumbent.point.is_empty()).then_some(incumbent.point.as_slice());
             match feasibility_jump(self.model, options, start, || remaining_time() <= 0.0) {
                 FeasibilityJumpResult::Feasible { point, .. } => {
-                    incumbent.offer(&point, self.model_indices.objective(&point), limits);
+                    incumbent.offer(&point, self.model_indices.objective(&point), limits, "heuristic");
                 }
                 FeasibilityJumpResult::InconsistentBounds => return LpStatus::Infeasible,
                 FeasibilityJumpResult::NoPoint => {}
@@ -777,7 +802,11 @@ impl<'a> RootRelaxation<'a> {
         if self.lower_bound > limits.cutoff || remaining_time() <= 0.0 {
             return LpStatus::NotSet;
         }
-        let status = self.evaluate(remaining_time, |point, value| incumbent.offer(point, value, limits));
+        #[cfg(feature = "structure-trace")]
+        mip_event(|| Event::Model { name: "root_lp_enter", status: None, lp: self.lp.solver().get_lp() });
+        let status = self.evaluate(remaining_time, |point, value| incumbent.offer(point, value, limits, "root"));
+        #[cfg(feature = "structure-trace")]
+        self.study_progress("root_lp_exit", status, None);
         if !subproblem {
             self.trace_root(options, "initial", 0, 0, incumbent.value);
         }
@@ -791,7 +820,7 @@ impl<'a> RootRelaxation<'a> {
         }
         if options.mip_heuristic_run_zi_round {
             if let RoundingOutcome::Candidate { point, objective } = self.zi_round_current_point() {
-                incumbent.offer(&point, objective, limits);
+                incumbent.offer(&point, objective, limits, "heuristic");
             }
         }
         if let Ok(rounding) = self.randomized_rounding_with_report(options, remaining_time(), &mut |global, local, proof| {
@@ -827,7 +856,7 @@ impl<'a> RootRelaxation<'a> {
             }
             let changes = match self.separate_root_step(
                 &mut separation, queue, remaining_time, limits.lp,
-                |point, value| incumbent.offer(point, value, limits),
+                |point, value| incumbent.offer(point, value, limits, "root"),
             ) {
                 Ok(changes) => changes,
                 Err(status) => return status,
@@ -862,6 +891,8 @@ impl<'a> RootRelaxation<'a> {
                 }
             }
             separation.observe(self.lp.objective, &self.lp.solver().get_solution().col_value, self.domain.feasibility_tolerance());
+            #[cfg(feature = "structure-trace")]
+            self.study_progress("root_progress", self.lp.status, None);
             if !subproblem {
                 self.trace_root(options, "round", separation.rounds, changes, incumbent.value);
             }
@@ -878,7 +909,7 @@ impl<'a> RootRelaxation<'a> {
                 if let RoundingOutcome::Candidate { point, objective } = rounding.zi_round(
                     self.model, &self.model_indices, &self.first_lp_point, self.domain.feasibility_tolerance(),
                 ) {
-                    incumbent.offer(&point, objective, limits);
+                    incumbent.offer(&point, objective, limits, "heuristic");
                 }
             }
         }
@@ -949,6 +980,28 @@ impl<'a> RootRelaxation<'a> {
             .err().unwrap_or(self.lp.status)
     }
 
+    #[cfg(feature = "structure-trace")]
+    fn study_progress(&self, name: &'static str, status: LpStatus, nodes: Option<i64>) {
+        #[cfg(feature = "structure-trace")]
+        mip_event(|| Event::Progress {
+            name,
+            status: match status {
+                LpStatus::NotSet => "NotSet",
+                LpStatus::Optimal => "Optimal",
+                LpStatus::Infeasible => "Infeasible",
+                LpStatus::UnscaledDualFeasible => "UnscaledDualFeasible",
+                LpStatus::UnscaledPrimalFeasible => "UnscaledPrimalFeasible",
+                LpStatus::UnscaledInfeasible => "UnscaledInfeasible",
+                LpStatus::Unbounded => "Unbounded",
+                LpStatus::Error => "Error",
+            },
+            rows: i64::from(self.lp.solver().get_lp().num_row_),
+            columns: i64::from(self.model.num_col_),
+            pivots: self.lp.simplex_iterations, nodes, bound: self.lower_bound + self.model.offset_,
+            objective: if status.has_point() { self.lp.objective + self.model.offset_ } else { f64::NAN },
+        });
+    }
+
     fn trace_root(&self, options: &HighsOptions, phase: &str, round: HighsInt, changes: usize, upper: f64) {
         highs_log_dev(&options.log_options, HighsLogType::Detailed,
             "SerialMIP root %s round=%d changes=%u rows=%d cols=%d fractional=%u pool=%d pivots=%u objective=%.17g lower=%.17g upper=%.17g\n",
@@ -977,7 +1030,7 @@ impl<'a> RootRelaxation<'a> {
     fn finish_root_heuristic(
         &mut self, separation: &mut RootSeparationState, queue: &HighsNodeQueue,
         remaining_time: &impl Fn() -> f64, conflicts: &mut HighsConflictPool,
-        incumbent: &mut SerialIncumbent<'_, 'a, impl FnMut(&[f64], f64, f64) -> Option<f64>>,
+        incumbent: &mut SerialIncumbent<'_, 'a, impl FnMut(&[f64], f64, f64, &'static str) -> Option<f64>>,
         limits: &mut NodeLimits,
     ) -> Result<(), LpStatus> {
         let pending = !self.domain.changed_cols().is_empty();
@@ -987,7 +1040,7 @@ impl<'a> RootRelaxation<'a> {
             && self.lp.status.has_point() && !self.lp.fractional.is_empty()
         {
             self.separate_root_step(separation, queue, remaining_time, limits.lp,
-                |point, value| incumbent.offer(point, value, limits))?;
+                |point, value| incumbent.offer(point, value, limits, "root"))?;
             self.update_serial_root(remaining_time, conflicts, incumbent, limits)?;
         }
         Ok(())
@@ -995,7 +1048,7 @@ impl<'a> RootRelaxation<'a> {
 
     fn update_serial_root(
         &mut self, remaining_time: &impl Fn() -> f64, conflicts: &mut HighsConflictPool,
-        incumbent: &mut SerialIncumbent<'_, 'a, impl FnMut(&[f64], f64, f64) -> Option<f64>>, limits: &mut NodeLimits,
+        incumbent: &mut SerialIncumbent<'_, 'a, impl FnMut(&[f64], f64, f64, &'static str) -> Option<f64>>, limits: &mut NodeLimits,
     ) -> Result<(), LpStatus> {
         if remaining_time() <= 0.0 {
             return Err(LpStatus::Error);
@@ -1011,7 +1064,7 @@ impl<'a> RootRelaxation<'a> {
             &self.cliques, Some(&self.implications),
         );
         self.resolve_separation_domain(remaining_time, K_HIGHS_I_INF, limits.lp,
-            |point, value| incumbent.offer(point, value, limits))?;
+            |point, value| incumbent.offer(point, value, limits, "root"))?;
         if self.lp.status.dual_feasible() {
             self.lower_bound = self.lower_bound.max(self.lp.objective);
         }
@@ -1020,10 +1073,10 @@ impl<'a> RootRelaxation<'a> {
     }
 
     fn offer_integral_root(
-        &self, incumbent: &mut SerialIncumbent<'_, 'a, impl FnMut(&[f64], f64, f64) -> Option<f64>>, limits: &mut NodeLimits,
+        &self, incumbent: &mut SerialIncumbent<'_, 'a, impl FnMut(&[f64], f64, f64, &'static str) -> Option<f64>>, limits: &mut NodeLimits,
     ) {
         if self.lp.status.primal_feasible() && self.lp.fractional.is_empty() {
-            incumbent.offer(&self.lp.solver().get_solution().col_value, self.lp.objective, limits);
+            incumbent.offer(&self.lp.solver().get_solution().col_value, self.lp.objective, limits, "root");
         }
     }
 

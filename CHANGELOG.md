@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Add an optional structure-aware MIP start driver and independent dispatch checker under `tools/structure-primal`. The driver enables the new `structure-trace` observer feature. Solver defaults remain unchanged.
+
 ## 0.1.0 (11 December 2026)
 
 This is the first release. It is an exact Rust port of HiGHS v1.16.1 (`ae2dc9ee98`), complete up to the LP driver, with presolve, interior point and MIP in progress. Depend on it by tag:

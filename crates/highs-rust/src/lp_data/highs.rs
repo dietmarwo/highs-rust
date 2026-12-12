@@ -2660,8 +2660,22 @@ impl Highs {
         let from_presolve_time = self.timer_.borrow().read(presolve_clock);
         context.lp_state.presolve_time = -from_presolve_time;
         self.timer_.borrow_mut().start(presolve_clock);
+        #[cfg(feature = "structure-trace")]
+        use crate::study_trace::{lp_event, Event};
         let force_lp_presolve = true;
+        #[cfg(feature = "structure-trace")]
+        lp_event(|| Event::Model { name: "presolve_enter", status: None, lp: &self.model_.lp_ });
         let presolve_status = self.run_presolve(force_lp_presolve, false);
+        #[cfg(feature = "structure-trace")]
+        lp_event(|| Event::Model {
+            name: "presolve_exit",
+            status: Some(crate::lp_data::highs_solve::presolve_trace_status(presolve_status)),
+            lp: if presolve_status == HighsPresolveStatus::NotReduced {
+                &self.model_.lp_
+            } else {
+                &self.presolve_.data_.reduced_lp_
+            },
+        });
         // The Highs presolve status is that of presolve_
         self.model_presolve_status_ = presolve_status;
         self.timer_.borrow_mut().stop(presolve_clock);
@@ -2908,9 +2922,32 @@ impl Highs {
             options_undo.set_cell(&opt_rc.borrow().log_dev_level, lp_state.use_log_dev_level);
             options_undo.set_cell(&opt_rc.borrow().output_flag, lp_state.use_output_flag);
         }
+        #[cfg(feature = "structure-trace")]
+        use crate::study_trace::{lp_event, Event};
         self.timer_.borrow_mut().start(solve_clock);
+        #[cfg(feature = "structure-trace")]
+        lp_event(|| Event::Model {
+            name: "lp_enter", status: None,
+            lp: match which {
+                LpWhich::Incumbent => &self.model_.lp_,
+                LpWhich::Reduced => &self.presolve_.data_.reduced_lp_,
+            },
+        });
         let call_status = self.call_solve_lp(which, description);
         self.timer_.borrow_mut().stop(solve_clock);
+        #[cfg(feature = "structure-trace")]
+        lp_event(|| {
+            let lp = match which {
+                LpWhich::Incumbent => &self.model_.lp_,
+                LpWhich::Reduced => &self.presolve_.data_.reduced_lp_,
+            };
+            Event::Progress {
+                name: "lp_exit", status: util_model_status_to_string(self.model_status_),
+                rows: i64::from(lp.num_row_), columns: i64::from(lp.num_col_),
+                pivots: self.info_.simplex_iteration_count.max(0) as u64, nodes: None,
+                bound: f64::NAN, objective: self.info_.objective_function_value,
+            }
+        });
         options_undo.reset(&mut opt_rc.borrow_mut());
         time += self.timer_.borrow().read(solve_clock);
         (call_status, time)

@@ -1291,6 +1291,10 @@ pub(crate) fn solve_mip_with_context(
     solver_object: &mut HighsMipSolverObject, _message: &str, serial: bool, subproblem: bool,
     incumbent_tolerances: Option<(f64, f64)>,
 ) -> HighsStatus {
+    #[cfg(feature = "structure-trace")]
+    let _trace_scope = crate::study_trace::enter_mip();
+    #[cfg(feature = "structure-trace")]
+    use crate::study_trace::{mip_event, Event};
     let options_rc = solver_object.options_.clone();
 
     // Run the MIP solver
@@ -1380,10 +1384,16 @@ pub(crate) fn solve_mip_with_context(
             }
         };
         let mut inference = None;
+        #[cfg(feature = "structure-trace")]
+        mip_event(|| Event::Model { name: "presolve_enter", status: None, lp: mip });
         let status = crate::presolve::h_presolve::presolve_mip(
             &mut data, mip, &options, elapsed_or_interrupted,
             Some(&mut inference), subproblem,
         );
+        #[cfg(feature = "structure-trace")]
+        mip_event(|| Event::Model {
+            name: "presolve_exit", status: Some(presolve_trace_status(status)), lp: &data.reduced_lp_,
+        });
         if cancelled.get() {
             return finish_mip_before_search(solver_object, &mut options, HighsModelStatus::Interrupt, f64::NEG_INFINITY, incumbent_tolerances);
         }
@@ -1461,7 +1471,9 @@ pub(crate) fn solve_mip_with_context(
                     let run = root.solve_serial(&options, subproblem, start.as_deref(), poll_interrupt.as_ref(), || {
                         let time = elapsed_or_interrupted();
                         if cancelled.get() { 0.0 } else { options.time_limit - time }
-                    }, |point, value, incumbent| {
+                    }, |point, value, incumbent, _origin| {
+                        #[cfg(feature = "structure-trace")]
+                        mip_event(|| Event::Candidate { origin: _origin });
                         let mut candidate = HighsSolution { col_value: point.to_vec(), ..HighsSolution::default() };
                         crate::presolve::initial_sweep::undo(
                             mip, &options, &stack.orig_col_index, &stack.orig_row_index, reductions,
@@ -1501,6 +1513,10 @@ pub(crate) fn solve_mip_with_context(
                             return None;
                         }
                         solution = candidate;
+                        #[cfg(feature = "structure-trace")]
+                        mip_event(|| Event::Incumbent {
+                            origin: _origin, objective: sense * original_value, point: &solution.col_value,
+                        });
                         Some(accepted_value)
                     });
                     if let Ok(mut run) = run {
@@ -1635,6 +1651,11 @@ pub(crate) fn solve_mip_with_context(
                 &mut solver_object.model_status_,
             );
             if result == HighsStatus::Ok {
+                #[cfg(feature = "structure-trace")]
+                mip_event(|| Event::Incumbent {
+                    origin: "presolve", objective: solver_object.highs_info_.objective_function_value,
+                    point: &solution.col_value,
+                });
                 solver_object.highs_info_.mip_node_count = work.0;
                 solver_object.highs_info_.simplex_iteration_count = work.1;
                 // The supported closures have no certified finite gap
@@ -1650,6 +1671,20 @@ pub(crate) fn solve_mip_with_context(
     }
     ub::not_ported("HighsMipSolver (Phase 11)");
     HighsStatus::Error
+}
+
+#[cfg(feature = "structure-trace")]
+pub(crate) fn presolve_trace_status(status: HighsPresolveStatus) -> &'static str {
+    match status {
+        HighsPresolveStatus::NotPresolved => "NotPresolved",
+        HighsPresolveStatus::NotReduced => "NotReduced",
+        HighsPresolveStatus::Reduced => "Reduced",
+        HighsPresolveStatus::ReducedToEmpty => "ReducedToEmpty",
+        HighsPresolveStatus::Infeasible => "Infeasible",
+        HighsPresolveStatus::UnboundedOrInfeasible => "UnboundedOrInfeasible",
+        HighsPresolveStatus::Timeout => "Timeout",
+        _ => "Error",
+    }
 }
 
 fn snap_mip_integer_columns(model: &HighsLp, point: &mut [f64], tolerance: f64) -> bool {
@@ -1753,6 +1788,11 @@ fn finish_mip_before_search(
             if call == HighsStatus::Error {
                 return call;
             }
+            #[cfg(feature = "structure-trace")]
+            crate::study_trace::mip_event(|| crate::study_trace::Event::Incumbent {
+                origin: "supplied_start", objective: solver.highs_info_.objective_function_value,
+                point: &solver.solution_.col_value,
+            });
             solver.highs_info_.mip_dual_bound = -(model.sense_ as i8 as f64) * f64::INFINITY;
             solver.highs_info_.mip_gap = f64::INFINITY;
             solver.model_status_ = match status {
