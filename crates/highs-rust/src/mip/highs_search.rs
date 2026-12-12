@@ -430,8 +430,12 @@ impl<'a> SearchPath<'a> {
         mut run_heuristic: impl FnMut(&HighsLpRelaxation, &mut NodeLimits) -> bool,
         mut try_incumbent: impl FnMut(&[f64], f64, &mut NodeLimits),
     ) -> Result<SerialSearchReport, HighsStatus> {
+        #[cfg(feature = "structure-trace")]
+        use crate::study_trace::{mip_event, Event};
         debug_assert!(self.nodes.is_empty());
         let mut nodes = 0;
+        #[cfg(feature = "structure-trace")]
+        let mut first_branch = true;
         let mut leaves = 0;
         let mut popped = 0;
         let mut last_by_bound = 0;
@@ -484,6 +488,17 @@ impl<'a> SearchPath<'a> {
             let mut previous_separation_objective: Option<f64> = None;
             'plunge: loop {
                 nodes += 1;
+                #[cfg(feature = "structure-trace")]
+                if nodes % 100 == 0 {
+                    #[cfg(feature = "structure-trace")]
+                    mip_event(|| Event::Progress {
+                        name: "node_progress", status: "Active",
+                        rows: i64::from(lp.solver().get_lp().num_row_),
+                        columns: i64::from(lp.solver().get_lp().num_col_),
+                        pivots: lp.simplex_iterations, nodes: Some(nodes - 1),
+                        bound: f64::NAN, objective: f64::NAN,
+                    });
+                }
                 let result = loop {
                     let evaluated = self.evaluate_relaxation_with_propagation(
                         lp, model, cliques, implications, cuts, pseudocost, &remaining_time, *limits,
@@ -570,7 +585,20 @@ impl<'a> SearchPath<'a> {
                         break;
                     }
                     NodeResult::SubOptimal => break,
-                    NodeResult::Branched => {}
+                    NodeResult::Branched => {
+                        #[cfg(feature = "structure-trace")]
+                        if first_branch {
+                            first_branch = false;
+                            #[cfg(feature = "structure-trace")]
+                            mip_event(|| Event::Progress {
+                                name: "first_branch", status: "Active",
+                                rows: i64::from(lp.solver().get_lp().num_row_),
+                                columns: i64::from(lp.solver().get_lp().num_col_),
+                                pivots: lp.simplex_iterations, nodes: Some(nodes),
+                                bound: f64::NAN, objective: f64::NAN,
+                            });
+                        }
+                    }
                     _ => {
                         leaves += 1;
                         if let Some(stopped) = limit(nodes, leaves) {

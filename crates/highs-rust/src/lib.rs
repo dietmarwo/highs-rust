@@ -52,4 +52,7 @@ pub mod model;
 pub mod parallel;
 pub mod presolve;
 pub mod simplex;
+#[cfg(feature = "structure-trace")]
+#[doc(hidden)]
+pub mod study_trace;
 pub mod util;
